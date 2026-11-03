@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
   FormControl,
@@ -35,6 +36,8 @@ type FormValues = {
   amount: string;
   description: string;
   chequeDate: string;
+  recordAsCancelled: boolean;
+  cancelledReason: string;
 };
 
 interface ChequeLeafDialogProps {
@@ -77,8 +80,11 @@ export function ChequeLeafDialog({
       amount: "",
       description: "",
       chequeDate: todayIsoDate(),
+      recordAsCancelled: false,
+      cancelledReason: "",
     },
   });
+  const recordAsCancelled = form.watch("recordAsCancelled");
 
   useEffect(() => {
     if (!open) return;
@@ -89,6 +95,8 @@ export function ChequeLeafDialog({
         amount: String(Number(chequeLeaf.amount)),
         description: chequeLeaf.description ?? "",
         chequeDate: chequeLeaf.chequeDate.slice(0, 10),
+        recordAsCancelled: false,
+        cancelledReason: "",
       });
     } else {
       form.reset({
@@ -96,6 +104,8 @@ export function ChequeLeafDialog({
         amount: "",
         description: "",
         chequeDate: todayIsoDate(),
+        recordAsCancelled: false,
+        cancelledReason: "",
       });
       setNextNumber(null);
       chequeLeafService
@@ -117,7 +127,15 @@ export function ChequeLeafDialog({
     try {
       const saved = chequeLeaf
         ? await chequeLeafService.update(chequeLeaf.id, data)
-        : await chequeLeafService.create(data);
+        : await chequeLeafService.create(
+            values.recordAsCancelled
+              ? {
+                  ...data,
+                  status: "CANCELLED",
+                  cancelledReason: values.cancelledReason.trim(),
+                }
+              : data
+          );
       onSuccess(saved);
     } catch (err) {
       setError(
@@ -219,8 +237,16 @@ export function ChequeLeafDialog({
               control={form.control}
               name="amount"
               rules={{
-                validate: (value) =>
-                  Number(value) > 0 || "Amount must be greater than 0",
+                validate: (value, values) => {
+                  if (value.trim() === "" || isNaN(Number(value))) {
+                    return "Amount is required";
+                  }
+                  if (values.recordAsCancelled) {
+                    return Number(value) >= 0 || "Amount cannot be negative";
+                  }
+                  return Number(value) > 0 || "Amount must be greater than 0";
+                },
+                deps: ["recordAsCancelled"],
               }}
               render={({ field }) => (
                 <FormItem>
@@ -261,6 +287,58 @@ export function ChequeLeafDialog({
               )}
             />
 
+            {!isEdit && (
+              <FormField
+                control={form.control}
+                name="recordAsCancelled"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start gap-3 space-y-0 rounded-md border p-3">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={(checked) =>
+                          field.onChange(checked === true)
+                        }
+                        disabled={isLoading}
+                      />
+                    </FormControl>
+                    <div className="space-y-1 leading-none">
+                      <FormLabel>Record as cancelled</FormLabel>
+                      <p className="text-sm text-muted-foreground">
+                        For a spoiled or voided leaf. The amount can be 0.
+                      </p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {!isEdit && recordAsCancelled && (
+              <FormField
+                control={form.control}
+                name="cancelledReason"
+                rules={{
+                  validate: (value) =>
+                    value.trim() !== "" ||
+                    "Enter a reason, e.g. spoiled, voided or stopped",
+                }}
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Cancellation Reason *</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        placeholder="e.g. spoiled, voided or stopped"
+                        disabled={isLoading}
+                        rows={2}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
             <DialogFooter className="flex-col sm:flex-row gap-2">
               <Button
                 type="button"
@@ -283,6 +361,8 @@ export function ChequeLeafDialog({
                   </>
                 ) : isEdit ? (
                   "Save Changes"
+                ) : recordAsCancelled ? (
+                  "Record Cancelled Leaf"
                 ) : (
                   "Record Cheque"
                 )}

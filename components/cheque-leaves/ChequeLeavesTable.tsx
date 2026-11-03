@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -65,12 +66,14 @@ export function ChequeLeavesTable({
   const [toEdit, setToEdit] = useState<ChequeLeaf | null>(null);
   const [toCancel, setToCancel] = useState<ChequeLeaf | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [cancelAmount, setCancelAmount] = useState("");
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const openCancel = (leaf: ChequeLeaf) => {
     setToCancel(leaf);
     setCancelReason("");
+    setCancelAmount(String(Number(leaf.amount)));
     setCancelError(null);
   };
 
@@ -80,10 +83,19 @@ export function ChequeLeavesTable({
       setCancelError("Enter a reason, e.g. spoiled, voided or stopped");
       return;
     }
+    const amount = Number(cancelAmount);
+    if (cancelAmount.trim() === "" || isNaN(amount) || amount < 0) {
+      setCancelError("Enter an amount of 0 or more");
+      return;
+    }
     setSubmitting(true);
     setCancelError(null);
     try {
-      await chequeLeafService.cancel(toCancel.id, cancelReason.trim());
+      await chequeLeafService.cancel(
+        toCancel.id,
+        cancelReason.trim(),
+        amount === Number(toCancel.amount) ? undefined : amount
+      );
       setToCancel(null);
       onChanged();
     } catch {
@@ -248,6 +260,22 @@ export function ChequeLeavesTable({
               </AlertDescription>
             </Alert>
           )}
+          <div className="space-y-2">
+            <Label htmlFor="cheque-cancel-amount">Amount (KES) *</Label>
+            <Input
+              id="cheque-cancel-amount"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={cancelAmount}
+              onChange={(e) => setCancelAmount(e.target.value)}
+              disabled={submitting}
+            />
+            <p className="text-sm text-muted-foreground">
+              Set to 0 if the leaf was never used for a payment.
+            </p>
+          </div>
           <div className="space-y-2">
             <Label htmlFor="cheque-cancel-reason">Reason *</Label>
             <Textarea

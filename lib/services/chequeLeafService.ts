@@ -13,6 +13,12 @@ export type ChequeLeafData = {
   chequeDate: string;
 };
 
+/** A new leaf can be recorded as already cancelled (spoiled/voided); its amount may be 0. */
+export type CreateChequeLeafData = ChequeLeafData & {
+  status?: ChequeLeafStatus;
+  cancelledReason?: string | null;
+};
+
 export type ChequeLeafListOptions = PaginationOptions & {
   search?: string;
   status?: ChequeLeafStatus;
@@ -61,7 +67,7 @@ export async function getNextChequeNumber(): Promise<number> {
 
 // Record a cheque leaf (number is assigned by the server)
 export async function createChequeLeaf(
-  data: ChequeLeafData
+  data: CreateChequeLeafData
 ): Promise<ChequeLeaf> {
   const response = await api.post<ChequeLeaf>("/cheque-leaves", data);
   return response.data;
@@ -76,13 +82,16 @@ export async function updateChequeLeaf(
   return response.data;
 }
 
-// Cancel a cheque leaf (spoiled, voided or stopped); the number is kept
+// Cancel a cheque leaf (spoiled, voided or stopped); the number is kept.
+// Pass an amount to change it on cancel (0 is allowed).
 export async function cancelChequeLeaf(
   id: string,
-  reason: string
+  reason: string,
+  amount?: number
 ): Promise<ChequeLeaf> {
   const response = await api.post<ChequeLeaf>(`/cheque-leaves/${id}/cancel`, {
     reason,
+    ...(amount !== undefined && { amount }),
   });
   return response.data;
 }
