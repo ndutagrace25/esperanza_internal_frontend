@@ -30,6 +30,7 @@ import {
 import { EditClientDialog } from "./EditClientDialog";
 import { MoreVertical, Edit, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Client } from "@/lib/types";
+import moment from "moment";
 
 interface ClientsTableProps {
   clients: Client[];
@@ -108,6 +109,7 @@ export function ClientsTable({
                 <TableHead className="hidden md:table-cell">Phone</TableHead>
                 <TableHead className="hidden lg:table-cell">Brought In By</TableHead>
                 <TableHead className="hidden md:table-cell">Status</TableHead>
+                <TableHead className="hidden lg:table-cell">Created At</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -140,6 +142,9 @@ export function ClientsTable({
                     <Badge variant={getStatusBadgeVariant(client.status)}>
                       {client.status}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell whitespace-nowrap">
+                    {client.createdAt ? moment(client.createdAt).format("MMM DD, YYYY") : "-"}
                   </TableCell>
                   <TableCell className="text-right">
                     <DropdownMenu>
