@@ -27,6 +27,21 @@ export type ChequeMonth = {
   cancelledCount: number;
 };
 
+/** One commission given out, and where it was recorded */
+export type CommissionEntry = {
+  year: number;
+  month: number;
+  /** YYYY-MM-DD, in Nairobi time */
+  date: string;
+  /** PAYOUT = commission payment on a sale; SALE_ITEM / EXPENSE = older ways of entering it */
+  source: "PAYOUT" | "SALE_ITEM" | "EXPENSE";
+  /** Sale number, or the expense's description */
+  reference: string;
+  /** Sales person for payouts, client for sale items */
+  name: string | null;
+  amount: string;
+};
+
 export type AnalyticsReport = {
   /** New clients, by the date they were added (archived clients left out) */
   clients: MonthCount[];
@@ -40,6 +55,8 @@ export type AnalyticsReport = {
   salesMade: MonthAmount[];
   /** Cheque leaves, by cheque date */
   chequeLeaves: ChequeMonth[];
+  /** Commissions given out, newest first */
+  commissions: CommissionEntry[];
 };
 
 // Director-only business analytics

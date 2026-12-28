@@ -18,11 +18,12 @@ import { useAppSelector } from "@/lib/hooks";
 import {
   analyticsService,
   type AnalyticsReport,
+  type CommissionEntry,
 } from "@/lib/services/analyticsService";
 import { cn } from "@/lib/utils";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 
-type TabKey = "clients" | "expenses" | "revenue" | "cheques";
+type TabKey = "clients" | "expenses" | "revenue" | "cheques" | "commissions";
 type View = "month" | "quarter" | "year";
 
 type Metric = {
@@ -51,6 +52,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "expenses", label: "Expenses" },
   { key: "revenue", label: "Revenue" },
   { key: "cheques", label: "Cheque Leaves" },
+  { key: "commissions", label: "Commissions" },
 ];
 
 const VIEWS: { key: View; label: string }[] = [
@@ -225,6 +227,22 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
         },
       })),
     },
+    commissions: {
+      label: "Commissions",
+      description:
+        "Commissions given out: payouts recorded on sales by payment date, plus older commissions that were entered as a sales item (by sale date) or as an expense (by expense date). Commission still owed is not included.",
+      metrics: [
+        { key: "total", label: "Total given out", kind: "money" },
+        { key: "PAYOUT", label: "Paid on sales", kind: "money" },
+        { key: "SALE_ITEM", label: "Entered as sales items", kind: "money" },
+        { key: "EXPENSE", label: "Entered as expenses", kind: "money" },
+      ],
+      records: report.commissions.map((c) => ({
+        year: c.year,
+        month: c.month,
+        values: { total: Number(c.amount), [c.source]: Number(c.amount) },
+      })),
+    },
   };
 }
 
@@ -303,6 +321,7 @@ export default function AnalyticsPage() {
       ...report.revenueCollected,
       ...report.salesMade,
       ...report.chequeLeaves,
+      ...report.commissions,
     ].map((r) => r.year);
     const first = Math.min(today.year, ...all);
     const last = Math.max(today.year, ...all);
@@ -387,7 +406,7 @@ export default function AnalyticsPage() {
         <div>
           <h1 className="text-3xl font-bold mb-2">Business Analytics</h1>
           <p className="text-muted-foreground">
-            Clients, expenses, revenue and cheque leaves at a glance.
+            Clients, expenses, revenue, cheque leaves and commissions at a glance.
           </p>
         </div>
 
@@ -577,6 +596,13 @@ export default function AnalyticsPage() {
                 year={view === "year" ? null : year}
               />
             )}
+
+            {tabKey === "commissions" && report && (
+              <CommissionList
+                entries={report.commissions}
+                year={view === "year" ? null : year}
+              />
+            )}
           </>
         )}
       </div>
@@ -633,6 +659,67 @@ function ExpenseCategories({
               </div>
             </div>
           ))
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+const COMMISSION_SOURCES: Record<CommissionEntry["source"], string> = {
+  PAYOUT: "Paid on sale",
+  SALE_ITEM: "Sales item",
+  EXPENSE: "Expense",
+};
+
+/** Every commission behind the totals, for a year (or all time) */
+function CommissionList({
+  entries,
+  year,
+}: {
+  entries: CommissionEntry[];
+  year: number | null;
+}) {
+  const shown = entries.filter((c) => year === null || c.year === year);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg">
+          Commissions given out {year !== null ? `in ${year}` : "(all time)"}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {shown.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No commissions for this period.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Sale / expense</TableHead>
+                  <TableHead>Sales person / client</TableHead>
+                  <TableHead>Entered as</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.map((c, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="whitespace-nowrap">{c.date}</TableCell>
+                    <TableCell>{c.reference}</TableCell>
+                    <TableCell>{c.name ?? "-"}</TableCell>
+                    <TableCell>{COMMISSION_SOURCES[c.source]}</TableCell>
+                    <TableCell className="text-right whitespace-nowrap tabular-nums">
+                      {formatValue(Number(c.amount), "money")}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
       </CardContent>
     </Card>
