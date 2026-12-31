@@ -2,6 +2,12 @@
 
 import { useState } from "react";
 import { DirectorsOnly, ListPage } from "@/components/shared/ListPage";
+import {
+  currentSigned,
+  SignedCopies,
+  SignedUploadDialog,
+} from "@/components/shared/SignedDocuments";
+import { uploadSignedDocument } from "@/lib/services/signedDocumentService";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import {
   describeDelivery,
@@ -37,7 +43,7 @@ import {
   isoDate,
 } from "@/lib/utils/salesDocuments";
 import { showSuccessAlert } from "@/lib/swal";
-import type { Quotation, QuotationStatus } from "@/lib/types";
+import type { Quotation, QuotationStatus, SignedFilter } from "@/lib/types";
 import {
   CheckCircle2,
   Download,
@@ -47,16 +53,19 @@ import {
   Send,
   ShoppingCart,
   Trash2,
+  Upload,
   UserCheck,
   XCircle,
 } from "lucide-react";
 
-const FILTERS: { label: string; value: QuotationStatus | "" }[] = [
+const FILTERS: { label: string; value: QuotationStatus | SignedFilter | "" }[] = [
   { label: "All", value: "" },
   { label: "Draft", value: "DRAFT" },
   { label: "Sent", value: "SENT" },
   { label: "Accepted", value: "ACCEPTED" },
   { label: "Declined", value: "DECLINED" },
+  { label: "Signed", value: "SIGNED" },
+  { label: "Not signed", value: "UNSIGNED" },
 ];
 
 const STATUS_BADGES: Record<QuotationStatus, [string, string]> = {
@@ -96,6 +105,7 @@ type OpenDialog =
       type:
         | "edit"
         | "send"
+        | "sign"
         | "delete"
         | "convertClient"
         | "convertSale"
@@ -106,7 +116,7 @@ type OpenDialog =
 export default function QuotationsPage() {
   const { employee } = useAppSelector((state) => state.auth);
   const isDirector = employee?.role?.name === "DIRECTOR";
-  const list = usePaginatedList<Quotation, QuotationStatus>(
+  const list = usePaginatedList<Quotation, QuotationStatus | SignedFilter>(
     quotationService.getAll,
     { enabled: isDirector }
   );
@@ -163,7 +173,9 @@ export default function QuotationsPage() {
               </DropdownMenuItem>
             )}
             {q.status !== "ACCEPTED" && (
-              <DropdownMenuItem onClick={setStatus("ACCEPTED")}>
+              <DropdownMenuItem
+                onClick={() => setDialog({ type: "sign", quotation: q })}
+              >
                 <CheckCircle2 className="mr-2 h-4 w-4" />
                 Mark as Accepted
               </DropdownMenuItem>
@@ -183,6 +195,16 @@ export default function QuotationsPage() {
               </DropdownMenuItem>
             )}
           </>
+        )}
+        {q.status === "ACCEPTED" && (
+          <DropdownMenuItem
+            onClick={() => setDialog({ type: "sign", quotation: q })}
+          >
+            <Upload className="mr-2 h-4 w-4" />
+            {currentSigned(q.signedDocuments)
+              ? "Replace Signed Copy"
+              : "Upload Signed Copy"}
+          </DropdownMenuItem>
         )}
         {!q.clientId && (
           <DropdownMenuItem
@@ -271,6 +293,53 @@ export default function QuotationsPage() {
                       void list.reload();
                     }
                   : undefined
+              }
+            />
+          )}
+          {dialog?.type === "sign" && (
+            <SignedUploadDialog
+              title={
+                dialog.quotation.status === "ACCEPTED"
+                  ? `Signed copy of ${dialog.quotation.quotationNumber}`
+                  : `Accept ${dialog.quotation.quotationNumber}`
+              }
+              description={
+                dialog.quotation.status !== "ACCEPTED"
+                  ? "Upload the copy the client signed. If they agreed another way, such as by phone, just mark it as accepted; you can add the signed copy later."
+                  : currentSigned(dialog.quotation.signedDocuments)
+                    ? "The new file becomes the signed copy. The current one is kept as an earlier version."
+                    : "Upload the copy the client signed."
+              }
+              uploadLabel={
+                dialog.quotation.status === "ACCEPTED"
+                  ? "Upload"
+                  : "Upload and Accept"
+              }
+              onClose={close}
+              onUpload={async (file) => {
+                await uploadSignedDocument(
+                  "quotations",
+                  dialog.quotation.id,
+                  file
+                );
+                done(
+                  `Signed copy of ${dialog.quotation.quotationNumber} saved`
+                );
+              }}
+              withoutFile={
+                dialog.quotation.status === "ACCEPTED"
+                  ? undefined
+                  : {
+                      label: "Just Mark as Accepted",
+                      action: async () => {
+                        await quotationService.setStatus(
+                          dialog.quotation.id,
+                          "ACCEPTED"
+                        );
+                        close();
+                        void list.reload();
+                      },
+                    }
               }
             />
           )}
@@ -390,6 +459,11 @@ export default function QuotationsPage() {
                       {q.sale.status === "CANCELLED" && " (cancelled)"}
                     </div>
                   )}
+                  <SignedCopies
+                    documents={q.signedDocuments}
+                    documentNumber={q.quotationNumber}
+                    onError={list.setError}
+                  />
                 </TableCell>
                 <TableCell>
                   <DropdownMenu>

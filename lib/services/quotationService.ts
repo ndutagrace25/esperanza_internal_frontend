@@ -7,6 +7,7 @@ import type {
   PaginationOptions,
   Quotation,
   QuotationStatus,
+  SignedFilter,
 } from "../types";
 
 export type QuotationData = {
@@ -38,10 +39,19 @@ export const quotationService = {
   async getPreviousTerms(): Promise<PreviousTerms[]> {
     return (await api.get("/quotations/previous-terms")).data;
   },
-  async getAll(
-    params: PaginationOptions & { status?: QuotationStatus }
-  ): Promise<PaginatedResponse<Quotation>> {
-    return (await api.get("/quotations", { params })).data;
+  async getAll({
+    status,
+    ...params
+  }: PaginationOptions & {
+    status?: QuotationStatus | SignedFilter;
+  }): Promise<PaginatedResponse<Quotation>> {
+    const filter =
+      status === "SIGNED"
+        ? { signed: "yes" }
+        : status === "UNSIGNED"
+          ? { signed: "no" }
+          : { status };
+    return (await api.get("/quotations", { params: { ...params, ...filter } })).data;
   },
   async create(data: QuotationData): Promise<Quotation> {
     return (await api.post("/quotations", data)).data;

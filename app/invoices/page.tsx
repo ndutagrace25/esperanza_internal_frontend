@@ -2,6 +2,12 @@
 
 import { useState } from "react";
 import { DirectorsOnly, ListPage } from "@/components/shared/ListPage";
+import {
+  currentSigned,
+  SignedCopies,
+  SignedUploadDialog,
+} from "@/components/shared/SignedDocuments";
+import { uploadSignedDocument } from "@/lib/services/signedDocumentService";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import {
   describeDelivery,
@@ -29,13 +35,15 @@ import {
   isoDate,
 } from "@/lib/utils/salesDocuments";
 import { showSuccessAlert } from "@/lib/swal";
-import type { Invoice, InvoiceStatus } from "@/lib/types";
-import { Ban, Download, Mail } from "lucide-react";
+import type { Invoice, InvoiceStatus, SignedFilter } from "@/lib/types";
+import { Ban, Download, Mail, Upload } from "lucide-react";
 
-const FILTERS: { label: string; value: InvoiceStatus | "" }[] = [
+const FILTERS: { label: string; value: InvoiceStatus | SignedFilter | "" }[] = [
   { label: "All", value: "" },
   { label: "Issued", value: "ISSUED" },
   { label: "Void", value: "VOID" },
+  { label: "Signed", value: "SIGNED" },
+  { label: "Not signed", value: "UNSIGNED" },
 ];
 
 const balanceOf = (invoice: Invoice) =>
@@ -78,13 +86,15 @@ function getBadge(invoice: Invoice): [string, string] {
 export default function InvoicesPage() {
   const { employee } = useAppSelector((state) => state.auth);
   const isDirector = employee?.role?.name === "DIRECTOR";
-  const list = usePaginatedList<Invoice, InvoiceStatus>(invoiceService.getAll, {
-    enabled: isDirector,
-  });
+  const list = usePaginatedList<Invoice, InvoiceStatus | SignedFilter>(
+    invoiceService.getAll,
+    { enabled: isDirector }
+  );
   const [creating, setCreating] = useState(false);
   const [toVoid, setToVoid] = useState<Invoice | null>(null);
   const [reason, setReason] = useState("");
   const [toEmail, setToEmail] = useState<Invoice | null>(null);
+  const [toSign, setToSign] = useState<Invoice | null>(null);
 
   if (!isDirector) return <DirectorsOnly />;
 
@@ -135,6 +145,26 @@ export default function InvoicesPage() {
                 void showSuccessAlert({
                   title: `Invoice ${toEmail.invoiceNumber} sent`,
                   text: describeDelivery(email, result),
+                });
+              }}
+            />
+          )}
+          {toSign && (
+            <SignedUploadDialog
+              title={`Signed copy of ${toSign.invoiceNumber}`}
+              description={
+                currentSigned(toSign.signedDocuments)
+                  ? "The new file becomes the signed copy. The current one is kept as an earlier version."
+                  : "Upload the copy the client signed. This does not mark the invoice as paid."
+              }
+              uploadLabel="Upload"
+              onClose={() => setToSign(null)}
+              onUpload={async (file) => {
+                await uploadSignedDocument("invoices", toSign.id, file);
+                setToSign(null);
+                void list.reload();
+                void showSuccessAlert({
+                  title: `Signed copy of ${toSign.invoiceNumber} saved`,
                 });
               }}
             />
@@ -225,6 +255,11 @@ export default function InvoicesPage() {
                   >
                     {label}
                   </Badge>
+                  <SignedCopies
+                    documents={invoice.signedDocuments}
+                    documentNumber={invoice.invoiceNumber}
+                    onError={list.setError}
+                  />
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
                   <Button
@@ -247,6 +282,18 @@ export default function InvoicesPage() {
                       onClick={() => setToEmail(invoice)}
                     >
                       <Mail className="h-4 w-4" />
+                    </Button>
+                  )}
+                  {!isVoid && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0"
+                      title="Upload signed copy"
+                      aria-label={`Upload signed copy of ${invoice.invoiceNumber}`}
+                      onClick={() => setToSign(invoice)}
+                    >
+                      <Upload className="h-4 w-4" />
                     </Button>
                   )}
                   {!isVoid && (

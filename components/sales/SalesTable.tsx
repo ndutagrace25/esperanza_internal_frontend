@@ -32,6 +32,7 @@ import {
 import { EditSaleDialog } from "./EditSaleDialog";
 import { InvoiceDialog } from "@/components/invoices/InvoiceDialog";
 import { invoiceService } from "@/lib/services/invoiceService";
+import { openSignedDocument } from "@/lib/services/signedDocumentService";
 import { showSuccessAlert } from "@/lib/swal";
 import {
   MoreVertical,
@@ -46,6 +47,7 @@ import {
   History,
   Percent,
   Receipt,
+  FileCheck2,
 } from "lucide-react";
 import type { Sale, SaleCommissionPayment, SaleAmountHistoryEntry } from "@/lib/types";
 import { saleService } from "@/lib/services/saleService";
@@ -674,6 +676,7 @@ export function SalesTable({
   const [saleToView, setSaleToView] = useState<Sale | null>(null);
   const [viewDialogOpenAddPayment, setViewDialogOpenAddPayment] = useState(false);
   const [saleToInvoice, setSaleToInvoice] = useState<Sale | null>(null);
+  const [signedError, setSignedError] = useState<string | null>(null);
 
   const handleDeleteClick = (sale: Sale) => {
     setSaleToDelete(sale);
@@ -920,6 +923,23 @@ export function SalesTable({
                             <Receipt className="mr-2 h-4 w-4" />
                             Generate Invoice
                           </DropdownMenuItem>
+                          {sale.quotation?.signedDocuments[0] && (
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setSignedError(null);
+                                openSignedDocument(
+                                  sale.quotation!.signedDocuments[0].id
+                                ).catch(() =>
+                                  setSignedError(
+                                    "Failed to open the signed quotation. Please try again."
+                                  )
+                                );
+                              }}
+                            >
+                              <FileCheck2 className="mr-2 h-4 w-4" />
+                              View Signed Quotation
+                            </DropdownMenuItem>
+                          )}
                           {sale.status !== "COMPLETED" && (
                             <>
                               <DropdownMenuItem
@@ -981,6 +1001,12 @@ export function SalesTable({
           </div>
         )}
       </div>
+
+      {signedError && (
+        <p role="alert" className="text-sm font-medium text-red-500">
+          {signedError}
+        </p>
+      )}
 
       {saleToInvoice && (
         <InvoiceDialog

@@ -357,6 +357,11 @@ export type Sale = {
   commissionPaidAmount: string; // Decimal as string
   items: SaleItem[];
   installments?: SaleInstallment[];
+  /** The quotation it came from, with its current signed copy (list only) */
+  quotation?: {
+    quotationNumber: string;
+    signedDocuments: { id: string }[];
+  } | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -614,6 +619,16 @@ export type PotentialClient = {
 
 export type QuotationStatus = "DRAFT" | "SENT" | "ACCEPTED" | "DECLINED";
 
+/** List filters for signed copies; UNSIGNED = accepted or issued, but no copy yet */
+export type SignedFilter = "SIGNED" | "UNSIGNED";
+
+export type SignedDocument = {
+  id: string;
+  createdAt: string;
+  /** Set when replaced, or when the quotation was edited after signing */
+  supersededAt: string | null;
+};
+
 type QuotationRecipient = {
   id: string;
   companyName: string;
@@ -657,6 +672,8 @@ export type Quotation = {
     invoices: { id: string; invoiceNumber: string }[];
   } | null;
   items: QuotationItem[];
+  /** Newest first */
+  signedDocuments: SignedDocument[];
   createdAt: string;
   updatedAt: string;
 };
@@ -672,6 +689,16 @@ export type ClientDomain = {
   renewalDate: string;
   /** Negative once the renewal date has passed */
   daysLeft: number;
+  /** Last renewal SMS sent to the client for this renewal date */
+  lastClientSmsAt: string | null;
+  lastClientSmsAmount: string | null;
+};
+
+export type ClientDomainSmsDraft = {
+  mobile: string;
+  message: string;
+  /** Text in the message to replace with the amount */
+  amountPlaceholder: string;
 };
 
 /** Each address field may hold several, separated by commas */
@@ -709,6 +736,8 @@ export type Invoice = {
   billToEmail: string | null;
   totalAmount: string;
   voidReason: string | null;
+  /** Newest first */
+  signedDocuments: SignedDocument[];
   createdAt: string;
   updatedAt: string;
 };

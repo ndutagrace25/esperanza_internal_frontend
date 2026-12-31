@@ -7,6 +7,7 @@ import type {
   InvoiceStatus,
   PaginatedResponse,
   PaginationOptions,
+  SignedFilter,
 } from "../types";
 
 export type CreateInvoiceData = {
@@ -18,10 +19,19 @@ export type CreateInvoiceData = {
 };
 
 export const invoiceService = {
-  async getAll(
-    params: PaginationOptions & { status?: InvoiceStatus }
-  ): Promise<PaginatedResponse<Invoice>> {
-    return (await api.get("/invoices", { params })).data;
+  async getAll({
+    status,
+    ...params
+  }: PaginationOptions & {
+    status?: InvoiceStatus | SignedFilter;
+  }): Promise<PaginatedResponse<Invoice>> {
+    const filter =
+      status === "SIGNED"
+        ? { signed: "yes" }
+        : status === "UNSIGNED"
+          ? { signed: "no" }
+          : { status };
+    return (await api.get("/invoices", { params: { ...params, ...filter } })).data;
   },
   async create(data: CreateInvoiceData): Promise<Invoice> {
     return (await api.post("/invoices", data)).data;

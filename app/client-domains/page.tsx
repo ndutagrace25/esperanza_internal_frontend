@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { DirectorsOnly, ListPage } from "@/components/shared/ListPage";
 import { ClientDomainDialog } from "@/components/client-domains/ClientDomainDialog";
+import { DomainSmsDialog } from "@/components/client-domains/DomainSmsDialog";
 import {
   Table,
   TableBody,
@@ -16,10 +17,10 @@ import { Button } from "@/components/ui/button";
 import { useAppSelector } from "@/lib/hooks";
 import { usePaginatedList } from "@/lib/hooks/usePaginatedList";
 import { clientDomainService } from "@/lib/services/clientDomainService";
-import { formatDocumentDate } from "@/lib/utils/salesDocuments";
+import { formatDocumentDate, formatKes } from "@/lib/utils/salesDocuments";
 import { showSuccessAlert } from "@/lib/swal";
 import type { ClientDomain, ClientDomainStatus } from "@/lib/types";
-import { Download, Edit, Loader2 } from "lucide-react";
+import { Download, Edit, Loader2, MessageSquare } from "lucide-react";
 
 const FILTERS: { label: string; value: ClientDomainStatus | "" }[] = [
   { label: "All", value: "" },
@@ -47,10 +48,11 @@ export default function ClientDomainsPage() {
   const isDirector = employee?.role?.name === "DIRECTOR";
   const list = usePaginatedList<ClientDomain, ClientDomainStatus>(
     clientDomainService.getAll,
-    { enabled: isDirector }
+    { enabled: isDirector },
   );
   /** "new", or the domain being edited */
   const [editing, setEditing] = useState<"new" | ClientDomain | null>(null);
+  const [toSms, setToSms] = useState<ClientDomain | null>(null);
   const [downloading, setDownloading] = useState<"pdf" | "csv" | null>(null);
 
   if (!isDirector) return <DirectorsOnly />;
@@ -97,17 +99,33 @@ export default function ClientDomainsPage() {
       list={list}
       emptyMessage="No domains here yet."
       dialogs={
-        editing && (
-          <ClientDomainDialog
-            domain={editing === "new" ? undefined : editing}
-            onClose={() => setEditing(null)}
-            onSaved={(domain) => {
-              setEditing(null);
-              void list.reload();
-              void showSuccessAlert({ title: `${domain.domainName} saved` });
-            }}
-          />
-        )
+        <>
+          {editing && (
+            <ClientDomainDialog
+              domain={editing === "new" ? undefined : editing}
+              onClose={() => setEditing(null)}
+              onSaved={(domain) => {
+                setEditing(null);
+                void list.reload();
+                void showSuccessAlert({ title: `${domain.domainName} saved` });
+              }}
+            />
+          )}
+          {toSms && (
+            <DomainSmsDialog
+              domain={toSms}
+              onClose={() => setToSms(null)}
+              onSent={(mobile) => {
+                setToSms(null);
+                void list.reload();
+                void showSuccessAlert({
+                  title: "SMS sent",
+                  text: `${toSms.client.companyName} (${mobile}) was asked to renew ${toSms.domainName}.`,
+                });
+              }}
+            />
+          )}
+        </>
       }
     >
       <Table>
@@ -117,7 +135,7 @@ export default function ClientDomainsPage() {
             <TableHead>Domain Name</TableHead>
             <TableHead>Renewal Date</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead className="w-[50px]">Edit</TableHead>
+            <TableHead>Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -139,12 +157,34 @@ export default function ClientDomainsPage() {
                   >
                     {label}
                   </Badge>
+                  {domain.lastClientSmsAt && (
+                    <div className="mt-1 whitespace-nowrap text-xs text-muted-foreground">
+                      Client SMS{" "}
+                      {new Date(domain.lastClientSmsAt).toLocaleDateString(
+                        "en-GB",
+                        { day: "numeric", month: "short", year: "numeric" },
+                      )}
+                      {domain.lastClientSmsAmount &&
+                        `, ${formatKes(domain.lastClientSmsAmount)}`}
+                    </div>
+                  )}
                 </TableCell>
-                <TableCell>
+                <TableCell className="whitespace-nowrap">
                   <Button
                     variant="ghost"
                     size="sm"
                     className="h-8 w-8 p-0"
+                    title="Send renewal SMS to client"
+                    aria-label={`Send SMS about ${domain.domainName}`}
+                    onClick={() => setToSms(domain)}
+                  >
+                    <MessageSquare className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 w-8 p-0"
+                    title="Edit"
                     aria-label={`Edit ${domain.domainName}`}
                     onClick={() => setEditing(domain)}
                   >
