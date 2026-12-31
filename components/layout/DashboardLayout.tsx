@@ -9,6 +9,7 @@ import {
   BarChart3,
   Briefcase,
   BookOpen,
+  Coins,
   DollarSign,
   FileText,
   FileSignature,
@@ -50,6 +51,7 @@ const allMenuItems = [
   { name: "Cheque Leaves", icon: BookOpen, href: "/cheque-leaves" },
   { name: "Bulk SMS", icon: MessageSquare, href: "/bulk-sms" },
   { name: "Business Analytics", icon: BarChart3, href: "/analytics" },
+  { name: "Simaxis Revenue", icon: Coins, href: "/simaxis-revenue" },
   { name: "Weekend Standby", icon: ShieldCheck, href: "/standby" },
 ];
 
