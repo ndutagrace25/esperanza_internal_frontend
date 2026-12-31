@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -21,6 +23,7 @@ import {
   type CommissionEntry,
 } from "@/lib/services/analyticsService";
 import { cn } from "@/lib/utils";
+import { formatDocumentDate } from "@/lib/utils/salesDocuments";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 
 type TabKey = "clients" | "expenses" | "revenue" | "cheques" | "commissions";
@@ -32,10 +35,15 @@ type Metric = {
   kind: "count" | "money" | "signed";
 };
 
-/** One month of data for a tab: the value of each metric */
-type MonthRecord = {
+/** Dates are YYYY-MM-DD, so they compare correctly as text */
+type Dated = { year: number; date: string };
+type DateRange = { from: string; to: string };
+
+/** One day of data for a tab: the value of each metric */
+type DayRecord = {
   year: number;
   month: number;
+  date: string;
   values: Record<string, number>;
 };
 
@@ -44,7 +52,7 @@ type TabConfig = {
   description: string;
   /** The first metric is the headline: it gets the cards and the bars */
   metrics: Metric[];
-  records: MonthRecord[];
+  records: DayRecord[];
 };
 
 const TABS: { key: TabKey; label: string }[] = [
@@ -87,23 +95,36 @@ function formatValue(value: number, kind: Metric["kind"]): string {
   })}`;
 }
 
-/** Today's year and month (1-12) in Nairobi, where the business is */
-function nairobiToday(): { year: number; month: number } {
+const QUICK_RANGES = [7, 30, 90];
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+type Today = { year: number; month: number; date: string };
+
+/** Today in Nairobi, where the business is (month is 1-12) */
+function nairobiToday(): Today {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Africa/Nairobi",
     year: "numeric",
     month: "numeric",
+    day: "numeric",
   }).formatToParts(new Date());
-  return {
-    year: Number(parts.find((p) => p.type === "year")?.value),
-    month: Number(parts.find((p) => p.type === "month")?.value),
-  };
+  const part = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value);
+  const [year, month, day] = [part("year"), part("month"), part("day")];
+  return { year, month, date: `${year}-${pad(month)}-${pad(day)}` };
 }
 
 function sumRecords(
-  records: MonthRecord[],
+  records: DayRecord[],
   metrics: Metric[],
-  include: (r: MonthRecord) => boolean
+  include: (r: DayRecord) => boolean
 ): Record<string, number> {
   const totals: Record<string, number> = {};
   for (const m of metrics) totals[m.key] = 0;
@@ -115,63 +136,63 @@ function sumRecords(
 }
 
 function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
-  // Expenses come per category; add the categories up for each month
-  const expenseMonths = new Map<string, MonthRecord>();
+  // Expenses come per category; add the categories up for each day
+  const expenseDays = new Map<string, DayRecord>();
   for (const e of report.expenses) {
-    const id = `${e.year}-${e.month}`;
-    const rec = expenseMonths.get(id) ?? {
+    const rec = expenseDays.get(e.date) ?? {
       year: e.year,
       month: e.month,
+      date: e.date,
       values: { amount: 0, paid: 0, count: 0 },
     };
     rec.values.amount += Number(e.amount);
     rec.values.paid += Number(e.paid);
     rec.values.count += e.count;
-    expenseMonths.set(id, rec);
+    expenseDays.set(e.date, rec);
   }
 
-  // New clients and clients who left are separate lists; join them by month
-  const clientMonths = new Map<string, MonthRecord>();
-  const clientRec = (year: number, month: number) => {
-    const id = `${year}-${month}`;
-    const rec = clientMonths.get(id) ?? {
+  // New clients and clients who left are separate lists; join them by day
+  const clientDays = new Map<string, DayRecord>();
+  const clientRec = ({ year, month, date }: Omit<DayRecord, "values">) => {
+    const rec = clientDays.get(date) ?? {
       year,
       month,
+      date,
       values: { count: 0, left: 0, net: 0 },
     };
-    clientMonths.set(id, rec);
+    clientDays.set(date, rec);
     return rec;
   };
   for (const c of report.clients) {
-    const rec = clientRec(c.year, c.month);
+    const rec = clientRec(c);
     rec.values.count += c.count;
     rec.values.net += c.count;
   }
   for (const c of report.clientsLeft) {
-    const rec = clientRec(c.year, c.month);
+    const rec = clientRec(c);
     rec.values.left += c.count;
     rec.values.net -= c.count;
   }
 
-  // Money received and sales made are separate lists; join them by month
-  const revenueMonths = new Map<string, MonthRecord>();
-  const revenueRec = (year: number, month: number) => {
-    const id = `${year}-${month}`;
-    const rec = revenueMonths.get(id) ?? {
+  // Money received and sales made are separate lists; join them by day
+  const revenueDays = new Map<string, DayRecord>();
+  const revenueRec = ({ year, month, date }: Omit<DayRecord, "values">) => {
+    const rec = revenueDays.get(date) ?? {
       year,
       month,
+      date,
       values: { collected: 0, payments: 0, sales: 0 },
     };
-    revenueMonths.set(id, rec);
+    revenueDays.set(date, rec);
     return rec;
   };
   for (const r of report.revenueCollected) {
-    const rec = revenueRec(r.year, r.month);
+    const rec = revenueRec(r);
     rec.values.collected += Number(r.amount);
     rec.values.payments += r.count;
   }
   for (const s of report.salesMade) {
-    revenueRec(s.year, s.month).values.sales += Number(s.amount);
+    revenueRec(s).values.sales += Number(s.amount);
   }
 
   return {
@@ -184,7 +205,7 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
         { key: "left", label: "Clients left", kind: "count" },
         { key: "net", label: "Net change", kind: "signed" },
       ],
-      records: [...clientMonths.values()],
+      records: [...clientDays.values()],
     },
     expenses: {
       label: "Expenses",
@@ -195,7 +216,7 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
         { key: "paid", label: "Paid so far", kind: "money" },
         { key: "count", label: "Number of expenses", kind: "count" },
       ],
-      records: [...expenseMonths.values()],
+      records: [...expenseDays.values()],
     },
     revenue: {
       label: "Revenue",
@@ -206,7 +227,7 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
         { key: "sales", label: "Sales made", kind: "money" },
         { key: "payments", label: "Payments received", kind: "count" },
       ],
-      records: [...revenueMonths.values()],
+      records: [...revenueDays.values()],
     },
     cheques: {
       label: "Cheque Leaves",
@@ -220,6 +241,7 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
       records: report.chequeLeaves.map((c) => ({
         year: c.year,
         month: c.month,
+        date: c.date,
         values: {
           issuedAmount: Number(c.issuedAmount),
           issuedCount: c.issuedCount,
@@ -240,6 +262,7 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
       records: report.commissions.map((c) => ({
         year: c.year,
         month: c.month,
+        date: c.date,
         values: { total: Number(c.amount), [c.source]: Number(c.amount) },
       })),
     },
@@ -253,7 +276,7 @@ function buildRows(
   view: View,
   year: number,
   years: number[],
-  today: { year: number; month: number }
+  today: Today
 ): Row[] {
   const { records, metrics } = tab;
   if (view === "year") {
@@ -288,6 +311,49 @@ function buildRows(
   }));
 }
 
+/** Months, quarters or years covering `shown`, counting only days in `range` */
+function buildRangeRows(
+  tab: TabConfig,
+  view: View,
+  range: DateRange,
+  shown: DateRange
+): Row[] {
+  const size = view === "year" ? 12 : view === "quarter" ? 3 : 1;
+  const monthIndex = (date: string) =>
+    Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
+  const monthStart = (index: number) =>
+    `${Math.floor(index / 12)}-${pad((index % 12) + 1)}-01`;
+
+  const rows: Row[] = [];
+  const first = Math.floor(monthIndex(shown.from) / size) * size;
+  for (let i = first; shown.from <= shown.to && i <= monthIndex(shown.to); i += size) {
+    const start = monthStart(i);
+    const end = addDays(monthStart(i + size), -1);
+    const from = start > range.from ? start : range.from;
+    const to = end < range.to ? end : range.to;
+    const year = Math.floor(i / 12);
+    const name =
+      view === "year"
+        ? String(year)
+        : view === "quarter"
+          ? `Q${(i % 12) / 3 + 1} ${year}`
+          : `${MONTHS[i % 12]} ${year}`;
+    // The range can start or end part-way through a period: say which days count
+    const isPart = from !== start || to !== end;
+    rows.push({
+      label: isPart
+        ? `${name} (${formatDocumentDate(from)} – ${formatDocumentDate(to)})`
+        : name,
+      values: sumRecords(
+        tab.records,
+        tab.metrics,
+        (r) => r.date >= from && r.date <= to
+      ),
+    });
+  }
+  return rows;
+}
+
 export default function AnalyticsPage() {
   const { employee } = useAppSelector((state) => state.auth);
   const isDirector = employee?.role?.name === "DIRECTOR";
@@ -299,6 +365,8 @@ export default function AnalyticsPage() {
   const [tabKey, setTabKey] = useState<TabKey>("clients");
   const [view, setView] = useState<View>("month");
   const [year, setYear] = useState(today.year);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
 
   useEffect(() => {
     if (!isDirector) return;
@@ -311,22 +379,31 @@ export default function AnalyticsPage() {
 
   const tabs = useMemo(() => (report ? buildTabs(report) : null), [report]);
 
-  // Every year from the earliest record to this year, newest first
+  // From the earliest record to today (or later, e.g. post-dated cheques)
+  const extent = useMemo((): DateRange => {
+    const dates = [today.date];
+    if (!report) return { from: today.date, to: today.date };
+    for (const list of [
+      report.clients,
+      report.clientsLeft,
+      report.expenses,
+      report.revenueCollected,
+      report.salesMade,
+      report.chequeLeaves,
+      report.commissions,
+    ]) {
+      for (const row of list) if (row.date) dates.push(row.date);
+    }
+    dates.sort();
+    return { from: dates[0], to: dates[dates.length - 1] };
+  }, [report, today.date]);
+
+  // Every year with records up to this year, newest first
   const years = useMemo(() => {
-    if (!report) return [today.year];
-    const all = [
-      ...report.clients,
-      ...report.clientsLeft,
-      ...report.expenses,
-      ...report.revenueCollected,
-      ...report.salesMade,
-      ...report.chequeLeaves,
-      ...report.commissions,
-    ].map((r) => r.year);
-    const first = Math.min(today.year, ...all);
-    const last = Math.max(today.year, ...all);
+    const first = Number(extent.from.slice(0, 4));
+    const last = Number(extent.to.slice(0, 4));
     return Array.from({ length: last - first + 1 }, (_, i) => last - i);
-  }, [report, today.year]);
+  }, [extent]);
 
   if (!isDirector) {
     return (
@@ -342,7 +419,39 @@ export default function AnalyticsPage() {
 
   const tab = tabs?.[tabKey];
   const headline = tab?.metrics[0];
-  const rows = tab ? buildRows(tab, view, year, years, today) : [];
+
+  // Either date can be left empty: from the first record, or up to the last one
+  const rangeInvalid = Boolean(from && to && from > to);
+  const range: DateRange | null =
+    (from || to) && !rangeInvalid
+      ? { from: from || extent.from, to: to || extent.to }
+      : null;
+  const inPeriod = (r: Dated) =>
+    range
+      ? r.date >= range.from && r.date <= range.to
+      : view === "year" || r.year === year;
+  const rangeName = !range
+    ? ""
+    : !to
+      ? `from ${formatDocumentDate(from)}`
+      : !from
+        ? `up to ${formatDocumentDate(to)}`
+        : `${formatDocumentDate(from)} – ${formatDocumentDate(to)}`;
+  const periodTitle = range
+    ? `(${rangeName})`
+    : view === "year"
+      ? "(all time)"
+      : `in ${year}`;
+
+  const rows = !tab
+    ? []
+    : range
+      ? buildRangeRows(tab, view, range, {
+          // No empty rows for years before the first or after the last record
+          from: range.from > extent.from ? range.from : extent.from,
+          to: range.to < extent.to ? range.to : extent.to,
+        })
+      : buildRows(tab, view, year, years, today);
   const maxHeadline = headline
     ? Math.max(0, ...rows.map((r) => r.values[headline.key] ?? 0))
     : 0;
@@ -360,8 +469,23 @@ export default function AnalyticsPage() {
     today.month === 1
       ? { year: today.year - 1, month: 12 }
       : { year: today.year, month: today.month - 1 };
-  const cards = tab
-    ? [
+  const allTimeCard = tab && {
+    title: "All time",
+    sub: "Since records began",
+    totals: sumRecords(tab.records, tab.metrics, () => true),
+  };
+  const cards = !tab || !allTimeCard
+    ? []
+    : range
+      ? [
+          {
+            title: "Selected dates",
+            sub: rangeName,
+            totals: sumRecords(tab.records, tab.metrics, inPeriod),
+          },
+          allTimeCard,
+        ]
+      : [
         {
           title: "This month",
           sub: `${MONTHS[today.month - 1]} ${today.year}`,
@@ -389,13 +513,8 @@ export default function AnalyticsPage() {
             (r) => r.year === today.year
           ),
         },
-        {
-          title: "All time",
-          sub: "Since records began",
-          totals: sumRecords(tab.records, tab.metrics, () => true),
-        },
-      ]
-    : [];
+        allTimeCard,
+      ];
 
   const yearIndex = years.indexOf(year);
   const periodName = view === "year" ? "Year" : view === "quarter" ? "Quarter" : "Month";
@@ -441,6 +560,62 @@ export default function AnalyticsPage() {
           <>
             <p className="text-sm text-muted-foreground">{tab.description}</p>
 
+            {/* Date range filter */}
+            <div className="rounded-lg border bg-card p-4 space-y-2">
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <Label htmlFor="analytics-from">From</Label>
+                  <Input
+                    id="analytics-from"
+                    type="date"
+                    value={from}
+                    max={to || undefined}
+                    onChange={(e) => setFrom(e.target.value)}
+                    className="mt-1 w-40"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="analytics-to">To</Label>
+                  <Input
+                    id="analytics-to"
+                    type="date"
+                    value={to}
+                    min={from || undefined}
+                    onChange={(e) => setTo(e.target.value)}
+                    className="mt-1 w-40"
+                  />
+                </div>
+                {QUICK_RANGES.map((days) => (
+                  <Button
+                    key={days}
+                    variant="outline"
+                    onClick={() => {
+                      setFrom(addDays(today.date, 1 - days));
+                      setTo(today.date);
+                    }}
+                  >
+                    Last {days} days
+                  </Button>
+                ))}
+                {(from || to) && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setFrom("");
+                      setTo("");
+                    }}
+                  >
+                    Clear dates
+                  </Button>
+                )}
+              </div>
+              {rangeInvalid && (
+                <p role="alert" className="text-sm font-medium text-red-500">
+                  The From date must be before the To date.
+                </p>
+              )}
+            </div>
+
             {/* Headline cards */}
             <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
               {cards.map((c) => (
@@ -485,7 +660,7 @@ export default function AnalyticsPage() {
                   </Button>
                 ))}
               </div>
-              {view !== "year" && (
+              {view !== "year" && !range && (
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
@@ -528,6 +703,16 @@ export default function AnalyticsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
+                    {rows.length === 0 && (
+                      <TableRow>
+                        <TableCell
+                          colSpan={tab.metrics.length + 1}
+                          className="py-8 text-center text-muted-foreground"
+                        >
+                          No records for these dates.
+                        </TableCell>
+                      </TableRow>
+                    )}
                     {rows.map((r) => {
                       const value = r.values[headline.key] ?? 0;
                       const pct = maxHeadline > 0 ? (value / maxHeadline) * 100 : 0;
@@ -570,7 +755,11 @@ export default function AnalyticsPage() {
                     <TableFooter>
                       <TableRow className="font-semibold">
                         <TableCell>
-                          {view === "year" ? "All years" : `Total ${year}`}
+                          {range
+                            ? "Total for selected dates"
+                            : view === "year"
+                              ? "All years"
+                              : `Total ${year}`}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatValue(rowTotals[headline.key], headline.kind)}
@@ -592,15 +781,15 @@ export default function AnalyticsPage() {
 
             {tabKey === "expenses" && report && (
               <ExpenseCategories
-                report={report}
-                year={view === "year" ? null : year}
+                expenses={report.expenses.filter(inPeriod)}
+                periodTitle={periodTitle}
               />
             )}
 
             {tabKey === "commissions" && report && (
               <CommissionList
-                entries={report.commissions}
-                year={view === "year" ? null : year}
+                entries={report.commissions.filter(inPeriod)}
+                periodTitle={periodTitle}
               />
             )}
           </>
@@ -610,17 +799,16 @@ export default function AnalyticsPage() {
   );
 }
 
-/** Where the money went: expenses by category for a year (or all time) */
+/** Where the money went: expenses by category */
 function ExpenseCategories({
-  report,
-  year,
+  expenses,
+  periodTitle,
 }: {
-  report: AnalyticsReport;
-  year: number | null;
+  expenses: AnalyticsReport["expenses"];
+  periodTitle: string;
 }) {
   const totals = new Map<string, number>();
-  for (const e of report.expenses) {
-    if (year !== null && e.year !== year) continue;
+  for (const e of expenses) {
     totals.set(e.category, (totals.get(e.category) ?? 0) + Number(e.amount));
   }
   const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
@@ -631,7 +819,7 @@ function ExpenseCategories({
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">
-          Where the money went {year !== null ? `in ${year}` : "(all time)"}
+          Where the money went {periodTitle}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -671,25 +859,23 @@ const COMMISSION_SOURCES: Record<CommissionEntry["source"], string> = {
   EXPENSE: "Expense",
 };
 
-/** Every commission behind the totals, for a year (or all time) */
+/** Every commission behind the totals */
 function CommissionList({
   entries,
-  year,
+  periodTitle,
 }: {
   entries: CommissionEntry[];
-  year: number | null;
+  periodTitle: string;
 }) {
-  const shown = entries.filter((c) => year === null || c.year === year);
-
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">
-          Commissions given out {year !== null ? `in ${year}` : "(all time)"}
+          Commissions given out {periodTitle}
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {shown.length === 0 ? (
+        {entries.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No commissions for this period.
           </p>
@@ -706,7 +892,7 @@ function CommissionList({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shown.map((c, i) => (
+                {entries.map((c, i) => (
                   <TableRow key={i}>
                     <TableCell className="whitespace-nowrap">{c.date}</TableCell>
                     <TableCell>{c.reference}</TableCell>

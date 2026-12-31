@@ -30,6 +30,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { EditSaleDialog } from "./EditSaleDialog";
+import { InvoiceDialog } from "@/components/invoices/InvoiceDialog";
+import { invoiceService } from "@/lib/services/invoiceService";
+import { showSuccessAlert } from "@/lib/swal";
 import {
   MoreVertical,
   Edit,
@@ -42,6 +45,7 @@ import {
   Banknote,
   History,
   Percent,
+  Receipt,
 } from "lucide-react";
 import type { Sale, SaleCommissionPayment, SaleAmountHistoryEntry } from "@/lib/types";
 import { saleService } from "@/lib/services/saleService";
@@ -669,6 +673,7 @@ export function SalesTable({
   const [viewDialogOpen, setViewDialogOpen] = useState(false);
   const [saleToView, setSaleToView] = useState<Sale | null>(null);
   const [viewDialogOpenAddPayment, setViewDialogOpenAddPayment] = useState(false);
+  const [saleToInvoice, setSaleToInvoice] = useState<Sale | null>(null);
 
   const handleDeleteClick = (sale: Sale) => {
     setSaleToDelete(sale);
@@ -895,8 +900,7 @@ export function SalesTable({
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    {sale.status === "CANCELLED" ||
-                    sale.status === "COMPLETED" ? (
+                    {sale.status === "CANCELLED" ? (
                       <span className="text-muted-foreground">—</span>
                     ) : (
                       <DropdownMenu>
@@ -911,18 +915,28 @@ export function SalesTable({
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="bg-white">
                           <DropdownMenuItem
-                            onClick={() => handleEditClick(sale)}
+                            onClick={() => setSaleToInvoice(sale)}
                           >
-                            <Edit className="mr-2 h-4 w-4" />
-                            Edit
+                            <Receipt className="mr-2 h-4 w-4" />
+                            Generate Invoice
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => handleDeleteClick(sale)}
-                            className="text-destructive"
-                          >
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            Cancel Sale
-                          </DropdownMenuItem>
+                          {sale.status !== "COMPLETED" && (
+                            <>
+                              <DropdownMenuItem
+                                onClick={() => handleEditClick(sale)}
+                              >
+                                <Edit className="mr-2 h-4 w-4" />
+                                Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => handleDeleteClick(sale)}
+                                className="text-destructive"
+                              >
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                Cancel Sale
+                              </DropdownMenuItem>
+                            </>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     )}
@@ -967,6 +981,23 @@ export function SalesTable({
           </div>
         )}
       </div>
+
+      {saleToInvoice && (
+        <InvoiceDialog
+          sale={saleToInvoice}
+          onClose={() => setSaleToInvoice(null)}
+          onSaved={(invoice) => {
+            setSaleToInvoice(null);
+            void showSuccessAlert({
+              title: `Invoice ${invoice.invoiceNumber} generated`,
+              text: "You can also find it on the Invoices page.",
+            });
+            invoiceService.downloadPdf(invoice).catch((err) => {
+              console.error("Error downloading invoice:", err);
+            });
+          }}
+        />
+      )}
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

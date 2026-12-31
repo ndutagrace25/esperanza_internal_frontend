@@ -1,27 +1,39 @@
 import api from "../api";
 
-/** One row per (year, month) that has data; months are 1-12, in Nairobi time */
-export type MonthCount = { year: number; month: number; count: number };
-
-export type MonthAmount = {
+/** One row per day that has data; months are 1-12, in Nairobi time */
+export type DayCount = {
   year: number;
   month: number;
+  /** YYYY-MM-DD, in Nairobi time */
+  date: string;
+  count: number;
+};
+
+export type DayAmount = {
+  year: number;
+  month: number;
+  /** YYYY-MM-DD, in Nairobi time */
+  date: string;
   count: number;
   amount: string;
 };
 
-export type ExpenseMonth = {
+export type ExpenseDay = {
   year: number;
   month: number;
+  /** YYYY-MM-DD, in Nairobi time */
+  date: string;
   category: string;
   count: number;
   amount: string;
   paid: string;
 };
 
-export type ChequeMonth = {
+export type ChequeDay = {
   year: number;
   month: number;
+  /** YYYY-MM-DD, in Nairobi time */
+  date: string;
   issuedCount: number;
   issuedAmount: string;
   cancelledCount: number;
@@ -44,17 +56,17 @@ export type CommissionEntry = {
 
 export type AnalyticsReport = {
   /** New clients, by the date they were added (archived clients left out) */
-  clients: MonthCount[];
+  clients: DayCount[];
   /** Clients whose sale was cancelled and who have no other live sale, by cancellation month */
-  clientsLeft: MonthCount[];
+  clientsLeft: DayCount[];
   /** Approved expenses (incl. partly paid and paid), by expense date */
-  expenses: ExpenseMonth[];
+  expenses: ExpenseDay[];
   /** Money received: paid installments, by payment date */
-  revenueCollected: MonthAmount[];
+  revenueCollected: DayAmount[];
   /** Value of sales made (not draft or cancelled), by sale date */
-  salesMade: MonthAmount[];
+  salesMade: DayAmount[];
   /** Cheque leaves, by cheque date */
-  chequeLeaves: ChequeMonth[];
+  chequeLeaves: ChequeDay[];
   /** Commissions given out, newest first */
   commissions: CommissionEntry[];
 };

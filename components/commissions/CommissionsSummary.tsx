@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { saleService } from "@/lib/services/saleService";
 import type { CommissionSummary, Sale } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { ChevronDown, Loader2 } from "lucide-react";
 import moment from "moment";
 
@@ -38,6 +40,7 @@ function SalesPersonRow({
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isUnpaid = Number(row.totalOutstanding) > 0;
 
   const loadSales = useCallback(async () => {
     setLoadingSales(true);
@@ -96,21 +99,43 @@ function SalesPersonRow({
 
   return (
     <details
-      className="group rounded-lg border bg-card shadow-sm transition-[box-shadow] open:shadow-md"
+      className={cn(
+        "group rounded-lg border shadow-sm transition-[box-shadow] open:shadow-md",
+        isUnpaid
+          ? "border-amber-300 border-l-4 border-l-amber-500 bg-amber-50"
+          : "bg-card"
+      )}
       onToggle={handleToggle}
     >
       <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-3 sm:px-4 [&::-webkit-details-marker]:hidden select-none touch-manipulation">
         <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-foreground">
-            {row.salesPerson.name}
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="truncate text-sm font-medium text-foreground">
+              {row.salesPerson.name}
+            </p>
+            <Badge
+              variant="outline"
+              className={
+                isUnpaid
+                  ? "bg-amber-100 text-amber-800 border-amber-400"
+                  : "text-emerald-600 border-emerald-300"
+              }
+            >
+              {isUnpaid ? "Unpaid" : "Paid"}
+            </Badge>
+          </div>
           <p className="text-xs text-muted-foreground">
             {row.saleCount} {row.saleCount === 1 ? "sale" : "sales"}
           </p>
         </div>
         <div className="shrink-0 text-right">
-          <p className="text-sm font-semibold tabular-nums">
+          <p
+            className={cn(
+              "text-sm font-semibold tabular-nums",
+              isUnpaid && "text-amber-800"
+            )}
+          >
             {formatCurrency(row.totalOutstanding)} owed
           </p>
           <p className="text-xs text-muted-foreground">
@@ -175,11 +200,15 @@ function SalesPersonRow({
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() =>
+                              onClick={() => {
                                 setPayingForSaleId(
                                   payingForSaleId === sale.id ? null : sale.id
-                                )
-                              }
+                                );
+                                // Usually paid in full; still editable
+                                setAmount(remaining.toFixed(2));
+                                setNotes("");
+                                setError(null);
+                              }}
                             >
                               Pay
                             </Button>

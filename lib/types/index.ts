@@ -590,6 +590,116 @@ export type ChequeLeaf = {
   updatedAt: string;
 };
 
+// Potential clients (leads), quotations and invoices
+export type PotentialClientStatus = "ACTIVE" | "CONVERTED" | "ARCHIVED";
+
+export type PotentialClient = {
+  id: string;
+  companyName: string;
+  contactPerson: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  taxId: string | null;
+  notes: string | null;
+  status: PotentialClientStatus;
+  convertedClientId: string | null;
+  convertedClient: { id: string; companyName: string } | null;
+  convertedAt: string | null;
+  _count: { quotations: number };
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type QuotationStatus = "DRAFT" | "SENT" | "ACCEPTED" | "DECLINED";
+
+type QuotationRecipient = {
+  id: string;
+  companyName: string;
+  contactPerson: string | null;
+  email: string | null;
+  phone: string | null;
+};
+
+export type QuotationItem = {
+  id: string;
+  productId: string;
+  product: { id: string; name: string; unit: string | null };
+  description: string | null;
+  quantity: number;
+  unitPrice: string;
+  totalPrice: string;
+};
+
+export type Quotation = {
+  id: string;
+  quotationNumber: string;
+  potentialClientId: string | null;
+  potentialClient:
+    | (QuotationRecipient & { status: PotentialClientStatus })
+    | null;
+  /** Set for existing clients, and once the potential client is converted */
+  clientId: string | null;
+  client: QuotationRecipient | null;
+  status: QuotationStatus;
+  quotationDate: string;
+  validUntil: string | null;
+  description: string | null;
+  terms: string | null;
+  totalAmount: string;
+  /** Set once converted to a sale; the quotation is then read-only */
+  saleId: string | null;
+  sale: {
+    id: string;
+    saleNumber: string;
+    status: string;
+    invoices: { id: string; invoiceNumber: string }[];
+  } | null;
+  items: QuotationItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Each address field may hold several, separated by commas */
+export type ClientEmail = {
+  to: string;
+  cc: string;
+  bcc: string;
+  message: string;
+};
+
+export type ClientEmailResult = {
+  /** Addresses the mail server refused; everyone else was sent it */
+  rejected: string[];
+};
+
+export type InvoiceStatus = "ISSUED" | "VOID";
+
+export type Invoice = {
+  id: string;
+  invoiceNumber: string;
+  saleId: string;
+  sale: {
+    id: string;
+    saleNumber: string;
+    status: string;
+    totalAmount: string;
+    paidAmount: string;
+    quotation: { id: string; quotationNumber: string } | null;
+  };
+  status: InvoiceStatus;
+  invoiceDate: string;
+  dueDate: string | null;
+  billToName: string;
+  billToContact: string | null;
+  billToEmail: string | null;
+  totalAmount: string;
+  voidReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type ApiError = {
   error: string;
   requiresPasswordReset?: boolean;
