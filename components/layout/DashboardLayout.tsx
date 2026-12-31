@@ -9,11 +9,13 @@ import {
   BarChart3,
   Briefcase,
   BookOpen,
+  ChevronDown,
   Coins,
   DollarSign,
   FileText,
   FileSignature,
   FolderTree,
+  Globe,
   LogOut,
   Menu,
   Package,
@@ -27,43 +29,170 @@ import {
   UserCog,
   UserPlus,
   Users,
+  type LucideIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
-const allMenuItems = [
+type MenuItem = { name: string; icon: LucideIcon; href: string };
+type MenuGroup = { name: string; items: MenuItem[] };
+
+// Directors see everything, grouped because the list is long
+const directorMenuGroups: MenuGroup[] = [
+  {
+    name: "Clients",
+    items: [
+      { name: "Potential Clients", icon: UserPlus, href: "/potential-clients" },
+      { name: "Clients", icon: Briefcase, href: "/clients" },
+      { name: "Clients Domains", icon: Globe, href: "/client-domains" },
+      { name: "Client Integrations", icon: Plug, href: "/client-integrations" },
+      {
+        name: "Client Subscriptions",
+        icon: KeyRound,
+        href: "/client-subscriptions",
+      },
+    ],
+  },
+  {
+    name: "Sales",
+    items: [
+      { name: "Quotations", icon: FileSignature, href: "/quotations" },
+      { name: "Sales", icon: ShoppingCart, href: "/sales" },
+      { name: "Invoices", icon: Receipt, href: "/invoices" },
+      { name: "Sales People", icon: UserCog, href: "/sales-people" },
+      { name: "Commissions", icon: Percent, href: "/commissions" },
+    ],
+  },
+  {
+    name: "Finance",
+    items: [
+      { name: "Business Analytics", icon: BarChart3, href: "/analytics" },
+      { name: "Simaxis Revenue", icon: Coins, href: "/simaxis-revenue" },
+      { name: "Expenses", icon: DollarSign, href: "/expenses" },
+      { name: "Cheque Leaves", icon: BookOpen, href: "/cheque-leaves" },
+    ],
+  },
+  {
+    name: "Products & Jobs",
+    items: [
+      { name: "Products", icon: Package, href: "/products" },
+      {
+        name: "Product Categories",
+        icon: FolderTree,
+        href: "/product-categories",
+      },
+      { name: "Job Cards", icon: FileText, href: "/job-cards" },
+    ],
+  },
+  {
+    name: "Team & Messages",
+    items: [
+      { name: "Employees", icon: Users, href: "/employees" },
+      { name: "Weekend Standby", icon: ShieldCheck, href: "/standby" },
+      { name: "Bulk SMS", icon: MessageSquare, href: "/bulk-sms" },
+    ],
+  },
+];
+
+/**
+ * Groups the user opened or closed. Kept outside React because every page renders its
+ * own layout, which would otherwise forget them on each click. The group of the current
+ * page is open unless closed by hand.
+ */
+let toggledGroups: Record<string, boolean> = {};
+
+// Menu items visible to STAFF role
+const staffMenuItems: MenuItem[] = [
   { name: "Employees", icon: Users, href: "/employees" },
-  { name: "Potential Clients", icon: UserPlus, href: "/potential-clients" },
   { name: "Clients", icon: Briefcase, href: "/clients" },
-  { name: "Client Integrations", icon: Plug, href: "/client-integrations" },
-  { name: "Client Subscriptions", icon: KeyRound, href: "/client-subscriptions" },
   { name: "Product Categories", icon: FolderTree, href: "/product-categories" },
   { name: "Products", icon: Package, href: "/products" },
   { name: "Job Cards", icon: FileText, href: "/job-cards" },
-  { name: "Quotations", icon: FileSignature, href: "/quotations" },
-  { name: "Sales", icon: ShoppingCart, href: "/sales" },
-  { name: "Invoices", icon: Receipt, href: "/invoices" },
-  { name: "Sales People", icon: UserCog, href: "/sales-people" },
-  { name: "Commissions", icon: Percent, href: "/commissions" },
-  { name: "Expenses", icon: DollarSign, href: "/expenses" },
-  { name: "Cheque Leaves", icon: BookOpen, href: "/cheque-leaves" },
-  { name: "Bulk SMS", icon: MessageSquare, href: "/bulk-sms" },
-  { name: "Business Analytics", icon: BarChart3, href: "/analytics" },
-  { name: "Simaxis Revenue", icon: Coins, href: "/simaxis-revenue" },
   { name: "Weekend Standby", icon: ShieldCheck, href: "/standby" },
 ];
 
-// Menu items visible to STAFF role
-const staffMenuItems = [
-  { name: "Employees", icon: Users, href: "/employees" },
-  { name: "Clients", icon: Briefcase, href: "/clients" },
-  { name: "Product Categories", icon: FolderTree, href: "/product-categories" },
-  { name: "Products", icon: Package, href: "/products" },
-  { name: "Job Cards", icon: FileText, href: "/job-cards" },
-  { name: "Weekend Standby", icon: ShieldCheck, href: "/standby" },
-];
+function MenuLink({
+  item,
+  isActive,
+  onClick,
+}: {
+  item: MenuItem;
+  isActive: boolean;
+  onClick?: () => void;
+}) {
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      onClick={onClick}
+      aria-current={isActive ? "page" : undefined}
+      className={cn(
+        "flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors bg-card",
+        isActive
+          ? "bg-primary text-primary-foreground"
+          : "text-foreground hover:bg-accent hover:text-accent-foreground"
+      )}
+    >
+      <Icon className="h-5 w-5" />
+      {item.name}
+    </Link>
+  );
+}
+
+function GroupedMenu({
+  pathname,
+  onItemClick,
+}: {
+  pathname: string;
+  onItemClick?: () => void;
+}) {
+  const [toggled, setToggled] = useState(toggledGroups);
+
+  return directorMenuGroups.map((group) => {
+    const hasCurrentPage = group.items.some((item) => item.href === pathname);
+    const isOpen = toggled[group.name] ?? hasCurrentPage;
+    const id = `menu-${group.name.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+    return (
+      <div key={group.name}>
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={id}
+          onClick={() => {
+            toggledGroups = { ...toggled, [group.name]: !isOpen };
+            setToggled(toggledGroups);
+          }}
+          className={cn(
+            "flex w-full items-center justify-between rounded-lg px-4 py-2.5 text-xs font-semibold uppercase tracking-wide transition-colors hover:bg-accent",
+            hasCurrentPage ? "text-primary" : "text-muted-foreground"
+          )}
+        >
+          {group.name}
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 transition-transform",
+              !isOpen && "-rotate-90"
+            )}
+          />
+        </button>
+        {isOpen && (
+          <div id={id} className="space-y-1 pb-2">
+            {group.items.map((item) => (
+              <MenuLink
+                key={item.href}
+                item={item}
+                isActive={item.href === pathname}
+                onClick={onItemClick}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  });
+}
 
 interface SidebarContentProps {
   pathname: string;
@@ -77,7 +206,7 @@ interface SidebarContentProps {
   } | null;
   onLogout: () => void;
   onItemClick?: () => void;
-  menuItems: typeof allMenuItems;
+  isDirector: boolean;
 }
 
 const SidebarContent = ({
@@ -85,7 +214,7 @@ const SidebarContent = ({
   employee,
   onLogout,
   onItemClick,
-  menuItems,
+  isDirector,
 }: SidebarContentProps) => (
   <div
     className="flex flex-col h-full bg-card"
@@ -128,26 +257,18 @@ const SidebarContent = ({
       className="flex-1 p-4 space-y-1 overflow-y-auto bg-card"
       style={{ backgroundColor: "hsl(var(--card))" }}
     >
-      {menuItems.map((item) => {
-        const Icon = item.icon;
-        const isActive = pathname === item.href;
-        return (
-          <Link
+      {isDirector ? (
+        <GroupedMenu pathname={pathname} onItemClick={onItemClick} />
+      ) : (
+        staffMenuItems.map((item) => (
+          <MenuLink
             key={item.href}
-            href={item.href}
+            item={item}
+            isActive={pathname === item.href}
             onClick={onItemClick}
-            className={cn(
-              "flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors bg-card",
-              isActive
-                ? "bg-primary text-primary-foreground"
-                : "text-foreground hover:bg-accent hover:text-accent-foreground"
-            )}
-          >
-            <Icon className="h-5 w-5" />
-            {item.name}
-          </Link>
-        );
-      })}
+          />
+        ))
+      )}
     </nav>
 
     {/* Logout Button */}
@@ -178,9 +299,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const { employee } = useAppSelector((state) => state.auth);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Filter menu items based on user role
-  const menuItems =
-    employee?.role?.name === "DIRECTOR" ? allMenuItems : staffMenuItems;
+  const isDirector = employee?.role?.name === "DIRECTOR";
 
   const handleLogout = () => {
     dispatch(logout());
@@ -195,7 +314,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           pathname={pathname}
           employee={employee}
           onLogout={handleLogout}
-          menuItems={menuItems}
+          isDirector={isDirector}
         />
       </aside>
 
@@ -227,7 +346,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 employee={employee}
                 onLogout={handleLogout}
                 onItemClick={() => setMobileMenuOpen(false)}
-                menuItems={menuItems}
+                isDirector={isDirector}
               />
             </SheetContent>
           </Sheet>

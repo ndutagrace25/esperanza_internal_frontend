@@ -1,5 +1,5 @@
 import api from "../api";
-import { downloadPdf } from "../utils/salesDocuments";
+import { downloadFile } from "../utils/salesDocuments";
 import type {
   ClientEmail,
   ClientEmailResult,
@@ -38,7 +38,7 @@ export const invoiceService = {
     return (await api.post(`/invoices/${id}/email`, data, { timeout: 90000 })).data;
   },
   downloadPdf(invoice: { id: string; invoiceNumber: string }): Promise<void> {
-    return downloadPdf(
+    return downloadFile(
       `/invoices/${invoice.id}/pdf`,
       `${invoice.invoiceNumber}.pdf`
     );

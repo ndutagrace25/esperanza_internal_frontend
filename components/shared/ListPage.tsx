@@ -13,6 +13,8 @@ interface ListPageProps<T, S extends string> {
   subtitle: string;
   addLabel: string;
   onAdd: () => void;
+  /** More buttons beside the add button */
+  actions?: ReactNode;
   searchPlaceholder: string;
   filters: { label: string; value: S | "" }[];
   list: ReturnType<typeof usePaginatedList<T, S>>;
@@ -29,6 +31,7 @@ export function ListPage<T, S extends string>({
   subtitle,
   addLabel,
   onAdd,
+  actions,
   searchPlaceholder,
   filters,
   list,
@@ -45,10 +48,13 @@ export function ListPage<T, S extends string>({
             <h1 className="text-3xl font-bold mb-2">{title}</h1>
             <p className="text-muted-foreground">{subtitle}</p>
           </div>
-          <Button onClick={onAdd} className="w-full sm:w-auto">
-            <Plus className="mr-2 h-4 w-4" />
-            {addLabel}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {actions}
+            <Button onClick={onAdd} className="flex-1 sm:flex-none">
+              <Plus className="mr-2 h-4 w-4" />
+              {addLabel}
+            </Button>
+          </div>
         </div>
 
         {list.error && (

@@ -661,6 +661,19 @@ export type Quotation = {
   updatedAt: string;
 };
 
+/** DUE = within 14 days; EXPIRED = the renewal date has passed */
+export type ClientDomainStatus = "DUE" | "EXPIRED";
+
+export type ClientDomain = {
+  id: string;
+  clientId: string;
+  client: { id: string; companyName: string };
+  domainName: string;
+  renewalDate: string;
+  /** Negative once the renewal date has passed */
+  daysLeft: number;
+};
+
 /** Each address field may hold several, separated by commas */
 export type ClientEmail = {
   to: string;

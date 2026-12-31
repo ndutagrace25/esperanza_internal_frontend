@@ -36,11 +36,18 @@ export function getErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-export async function downloadPdf(url: string, filename: string) {
-  const response = await api.get(url, { responseType: "blob", timeout: 30000 });
-  const blobUrl = window.URL.createObjectURL(
-    new Blob([response.data], { type: "application/pdf" })
-  );
+/** Fetch a file from the API and save it. */
+export async function downloadFile(
+  url: string,
+  filename: string,
+  params?: Record<string, string>
+) {
+  const response = await api.get<Blob>(url, {
+    params,
+    responseType: "blob",
+    timeout: 30000,
+  });
+  const blobUrl = window.URL.createObjectURL(response.data);
   const link = document.createElement("a");
   link.href = blobUrl;
   link.download = filename;
