@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,8 +23,15 @@ import {
   type AnalyticsReport,
   type CommissionEntry,
 } from "@/lib/services/analyticsService";
+import {
+  simaxisRevenueService,
+  type SimaxisByDay,
+} from "@/lib/services/simaxisRevenueService";
 import { cn } from "@/lib/utils";
-import { formatDocumentDate } from "@/lib/utils/salesDocuments";
+import {
+  formatDocumentDate,
+  getErrorMessage,
+} from "@/lib/utils/salesDocuments";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 
 type TabKey = "clients" | "expenses" | "revenue" | "cheques" | "commissions";
@@ -135,7 +143,10 @@ function sumRecords(
   return totals;
 }
 
-function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
+function buildTabs(
+  report: AnalyticsReport,
+  simaxis: SimaxisByDay | null
+): Record<TabKey, TabConfig> {
   // Expenses come per category; add the categories up for each day
   const expenseDays = new Map<string, DayRecord>();
   for (const e of report.expenses) {
@@ -181,7 +192,14 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
       year,
       month,
       date,
-      values: { collected: 0, payments: 0, sales: 0 },
+      values: {
+        total: 0,
+        collected: 0,
+        payments: 0,
+        sales: 0,
+        simaxisEarned: 0,
+        simaxisPaid: 0,
+      },
     };
     revenueDays.set(date, rec);
     return rec;
@@ -189,10 +207,21 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
   for (const r of report.revenueCollected) {
     const rec = revenueRec(r);
     rec.values.collected += Number(r.amount);
+    rec.values.total += Number(r.amount);
     rec.values.payments += r.count;
   }
   for (const s of report.salesMade) {
     revenueRec(s).values.sales += Number(s.amount);
+  }
+  for (const d of simaxis?.days ?? []) {
+    const rec = revenueRec({
+      year: Number(d.date.slice(0, 4)),
+      month: Number(d.date.slice(5, 7)),
+      date: d.date,
+    });
+    rec.values.simaxisEarned += d.earned;
+    rec.values.simaxisPaid += d.paid;
+    rec.values.total += d.paid;
   }
 
   return {
@@ -221,11 +250,23 @@ function buildTabs(report: AnalyticsReport): Record<TabKey, TabConfig> {
     revenue: {
       label: "Revenue",
       description:
-        "Money received is what clients actually paid, by payment date. Sales made is the full value of sales, by sale date (drafts and cancelled sales left out).",
+        "Total revenue is money that has come in: what clients paid plus what Simaxis paid us, by payment date. Simaxis earnings not yet paid are not in the total. Sales made is the full value of sales, by sale date (drafts and cancelled sales left out).",
+      // Without Simaxis the total is incomplete: say so, and show no Simaxis zeros
       metrics: [
-        { key: "collected", label: "Money received", kind: "money" },
+        {
+          key: "total",
+          label: simaxis ? "Total revenue" : "Total revenue (without Simaxis)",
+          kind: "money",
+        },
+        { key: "collected", label: "Received from clients", kind: "money" },
+        ...(simaxis
+          ? ([
+              { key: "simaxisPaid", label: "Simaxis paid us", kind: "money" },
+              { key: "simaxisEarned", label: "Simaxis earned", kind: "money" },
+            ] satisfies Metric[])
+          : []),
         { key: "sales", label: "Sales made", kind: "money" },
-        { key: "payments", label: "Payments received", kind: "count" },
+        { key: "payments", label: "Client payments", kind: "count" },
       ],
       records: [...revenueDays.values()],
     },
@@ -360,6 +401,8 @@ export default function AnalyticsPage() {
   const today = useMemo(() => nairobiToday(), []);
 
   const [report, setReport] = useState<AnalyticsReport | null>(null);
+  const [simaxis, setSimaxis] = useState<SimaxisByDay | null>(null);
+  const [simaxisError, setSimaxisError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tabKey, setTabKey] = useState<TabKey>("clients");
@@ -377,7 +420,23 @@ export default function AnalyticsPage() {
       .finally(() => setIsLoading(false));
   }, [isDirector]);
 
-  const tabs = useMemo(() => (report ? buildTabs(report) : null), [report]);
+  // Loaded on its own: Simaxis being slow or down must not hold up the rest
+  const loadSimaxis = useCallback(() => {
+    simaxisRevenueService
+      .getByDay()
+      .then(setSimaxis)
+      .catch((err) =>
+        setSimaxisError(getErrorMessage(err, "Could not load Simaxis revenue."))
+      );
+  }, []);
+  useEffect(() => {
+    if (isDirector) loadSimaxis();
+  }, [isDirector, loadSimaxis]);
+
+  const tabs = useMemo(
+    () => (report ? buildTabs(report, simaxis) : null),
+    [report, simaxis]
+  );
 
   // From the earliest record to today (or later, e.g. post-dated cheques)
   const extent = useMemo((): DateRange => {
@@ -391,12 +450,13 @@ export default function AnalyticsPage() {
       report.salesMade,
       report.chequeLeaves,
       report.commissions,
+      simaxis?.days ?? [],
     ]) {
       for (const row of list) if (row.date) dates.push(row.date);
     }
     dates.sort();
     return { from: dates[0], to: dates[dates.length - 1] };
-  }, [report, today.date]);
+  }, [report, simaxis, today.date]);
 
   // Every year with records up to this year, newest first
   const years = useMemo(() => {
@@ -646,6 +706,17 @@ export default function AnalyticsPage() {
               ))}
             </div>
 
+            {tabKey === "revenue" && (
+              <SimaxisBalance
+                simaxis={simaxis}
+                error={simaxisError}
+                onRetry={() => {
+                  setSimaxisError(null);
+                  loadSimaxis();
+                }}
+              />
+            )}
+
             {/* Period controls */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="flex gap-2">
@@ -796,6 +867,83 @@ export default function AnalyticsPage() {
         )}
       </div>
     </DashboardLayout>
+  );
+}
+
+/** What Simaxis owes us today, whatever dates are selected */
+function SimaxisBalance({
+  simaxis,
+  error,
+  onRetry,
+}: {
+  simaxis: SimaxisByDay | null;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const pending = simaxis?.summary.pending_balance ?? 0;
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-lg">Simaxis revenue to date</CardTitle>
+          <Link
+            href="/simaxis-revenue"
+            className="text-sm text-primary underline-offset-4 hover:underline"
+          >
+            View details
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {error ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm font-medium text-red-500">
+              {error}
+            </p>
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Try again
+            </Button>
+          </div>
+        ) : !simaxis ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading Simaxis figures. This can take up to a minute.
+          </p>
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {[
+                { label: "Total earned", amount: simaxis.summary.total_earned },
+                { label: "Paid to us", amount: simaxis.summary.total_paid },
+                {
+                  label: pending < 0 ? "Paid in advance" : "Pending (not paid)",
+                  amount: Math.abs(pending),
+                  highlight: pending > 0,
+                },
+              ].map((item) => (
+                <div key={item.label}>
+                  <p className="text-sm text-muted-foreground">{item.label}</p>
+                  <p
+                    className={cn(
+                      "text-xl font-bold tabular-nums",
+                      item.highlight && "text-amber-700"
+                    )}
+                  >
+                    {formatValue(item.amount, "money")}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Since {formatDocumentDate(simaxis.summary.earning_since)}. These
+              totals don&apos;t change with the dates you select. Record Simaxis
+              payments in Simaxis only: entering them here as sales too would
+              count them twice.
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

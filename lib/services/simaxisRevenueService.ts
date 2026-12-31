@@ -35,6 +35,17 @@ export type SimaxisPayments = {
   limit: number;
 };
 
+export type SimaxisByDay = {
+  summary: SimaxisSummary;
+  /** Days with earnings or payments; voided payments are left out */
+  days: {
+    /** YYYY-MM-DD */
+    date: string;
+    earned: number;
+    paid: number;
+  }[];
+};
+
 // Simaxis can take a while to answer if its server was asleep
 const config = { timeout: 30000 };
 
@@ -42,6 +53,14 @@ const config = { timeout: 30000 };
 export const simaxisRevenueService = {
   getSummary: async () =>
     (await api.get<SimaxisSummary>("/simaxis-revenue/summary", config)).data,
+
+  // Several requests to Simaxis, one after the other
+  getByDay: async () =>
+    (
+      await api.get<SimaxisByDay>("/simaxis-revenue/by-day", {
+        timeout: 60000,
+      })
+    ).data,
 
   getEarnings: async (params: {
     group: "daily" | "monthly";
