@@ -36,6 +36,7 @@ type FormValues = {
   amount: string;
   description: string;
   chequeDate: string;
+  recordAsUnused: boolean;
   recordAsCancelled: boolean;
   cancelledReason: string;
 };
@@ -44,7 +45,7 @@ interface ChequeLeafDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: (chequeLeaf: ChequeLeaf) => void;
-  /** When set, the dialog edits this leaf; otherwise it records a new one. */
+  /** When set, the dialog edits this leaf (or fills in an unused one); otherwise it records a new one. */
   chequeLeaf?: ChequeLeaf | null;
 }
 
@@ -70,6 +71,7 @@ export function ChequeLeafDialog({
   chequeLeaf,
 }: ChequeLeafDialogProps) {
   const isEdit = !!chequeLeaf;
+  const isFillingIn = chequeLeaf?.status === "UNUSED";
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nextNumber, setNextNumber] = useState<number | null>(null);
@@ -80,21 +82,24 @@ export function ChequeLeafDialog({
       amount: "",
       description: "",
       chequeDate: todayIsoDate(),
+      recordAsUnused: false,
       recordAsCancelled: false,
       cancelledReason: "",
     },
   });
   const recordAsCancelled = form.watch("recordAsCancelled");
+  const recordAsUnused = form.watch("recordAsUnused");
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    if (chequeLeaf) {
+    if (chequeLeaf && chequeLeaf.status !== "UNUSED") {
       form.reset({
-        payee: chequeLeaf.payee,
+        payee: chequeLeaf.payee ?? "",
         amount: String(Number(chequeLeaf.amount)),
         description: chequeLeaf.description ?? "",
         chequeDate: chequeLeaf.chequeDate.slice(0, 10),
+        recordAsUnused: false,
         recordAsCancelled: false,
         cancelledReason: "",
       });
@@ -104,9 +109,11 @@ export function ChequeLeafDialog({
         amount: "",
         description: "",
         chequeDate: todayIsoDate(),
+        recordAsUnused: false,
         recordAsCancelled: false,
         cancelledReason: "",
       });
+      if (chequeLeaf) return;
       setNextNumber(null);
       chequeLeafService
         .getNextNumber()
@@ -128,21 +135,25 @@ export function ChequeLeafDialog({
       const saved = chequeLeaf
         ? await chequeLeafService.update(chequeLeaf.id, data)
         : await chequeLeafService.create(
-            values.recordAsCancelled
-              ? {
-                  ...data,
-                  status: "CANCELLED",
-                  cancelledReason: values.cancelledReason.trim(),
-                }
-              : data
+            values.recordAsUnused
+              ? { status: "UNUSED" }
+              : values.recordAsCancelled
+                ? {
+                    ...data,
+                    status: "CANCELLED",
+                    cancelledReason: values.cancelledReason.trim(),
+                  }
+                : data,
           );
       onSuccess(saved);
     } catch (err) {
       setError(
         getErrorMessage(
           err,
-          isEdit ? "Failed to update cheque leaf" : "Failed to record cheque leaf"
-        )
+          isEdit
+            ? "Failed to update cheque leaf"
+            : "Failed to record cheque leaf",
+        ),
       );
     } finally {
       setIsLoading(false);
@@ -160,12 +171,18 @@ export function ChequeLeafDialog({
       <DialogContent className="max-w-lg bg-white">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? "Edit Cheque Leaf" : "Record Cheque Leaf"}
+            {isFillingIn
+              ? "Use Cheque Leaf"
+              : isEdit
+                ? "Edit Cheque Leaf"
+                : "Record Cheque Leaf"}
           </DialogTitle>
           <DialogDescription>
-            {isEdit
-              ? "Update the payee, amount, description or date. The cheque number cannot change."
-              : "The cheque number is assigned automatically in sequence."}
+            {isFillingIn
+              ? "Enter who the cheque is for and the amount. It then moves from unused to issued."
+              : isEdit
+                ? "Update the payee, amount, description or date. The cheque number cannot change."
+                : "The cheque number is assigned automatically in sequence."}
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -189,108 +206,33 @@ export function ChequeLeafDialog({
                   className="h-11 font-mono"
                 />
               </div>
-              <FormField
-                control={form.control}
-                name="chequeDate"
-                rules={{ required: "Date is required" }}
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Cheque Date *</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="date"
-                        disabled={isLoading}
-                        className="h-11"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              {!recordAsUnused && (
+                <FormField
+                  control={form.control}
+                  name="chequeDate"
+                  rules={{ required: "Date is required" }}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Cheque Date *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="date"
+                          disabled={isLoading}
+                          className="h-11"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
             </div>
-
-            <FormField
-              control={form.control}
-              name="payee"
-              rules={{
-                validate: (value) =>
-                  value.trim() !== "" || "Payee is required",
-              }}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Pay (Person / Company) *</FormLabel>
-                  <FormControl>
-                    <Input
-                      placeholder="Name on the cheque"
-                      disabled={isLoading}
-                      className="h-11"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="amount"
-              rules={{
-                validate: (value, values) => {
-                  if (value.trim() === "" || isNaN(Number(value))) {
-                    return "Amount is required";
-                  }
-                  if (values.recordAsCancelled) {
-                    return Number(value) >= 0 || "Amount cannot be negative";
-                  }
-                  return Number(value) > 0 || "Amount must be greater than 0";
-                },
-                deps: ["recordAsCancelled"],
-              }}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Amount (KES) *</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      inputMode="decimal"
-                      step="0.01"
-                      min="0"
-                      placeholder="0.00"
-                      disabled={isLoading}
-                      className="h-11"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Description</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder="What the payment is for"
-                      disabled={isLoading}
-                      rows={3}
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
 
             {!isEdit && (
               <FormField
                 control={form.control}
-                name="recordAsCancelled"
+                name="recordAsUnused"
                 render={({ field }) => (
                   <FormItem className="flex flex-row items-start gap-3 space-y-0 rounded-md border p-3">
                     <FormControl>
@@ -303,9 +245,10 @@ export function ChequeLeafDialog({
                       />
                     </FormControl>
                     <div className="space-y-1 leading-none">
-                      <FormLabel>Record as cancelled</FormLabel>
+                      <FormLabel>This leaf is unused</FormLabel>
                       <p className="text-sm text-muted-foreground">
-                        For a spoiled or voided leaf. The amount can be 0.
+                        For a blank leaf that was skipped. You can fill it in
+                        later, when it is used.
                       </p>
                     </div>
                   </FormItem>
@@ -313,30 +256,141 @@ export function ChequeLeafDialog({
               />
             )}
 
-            {!isEdit && recordAsCancelled && (
-              <FormField
-                control={form.control}
-                name="cancelledReason"
-                rules={{
-                  validate: (value) =>
-                    value.trim() !== "" ||
-                    "Enter a reason, e.g. spoiled, voided or stopped",
-                }}
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Cancellation Reason *</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder="e.g. spoiled, voided or stopped"
-                        disabled={isLoading}
-                        rows={2}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+            {!recordAsUnused && (
+              <>
+                <FormField
+                  control={form.control}
+                  name="payee"
+                  rules={{
+                    validate: (value) =>
+                      value.trim() !== "" || "Payee is required",
+                  }}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Pay (Person / Company) *</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="Name on the cheque"
+                          disabled={isLoading}
+                          className="h-11"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="amount"
+                  rules={{
+                    validate: (value, values) => {
+                      if (value.trim() === "" || isNaN(Number(value))) {
+                        return "Amount is required";
+                      }
+                      if (values.recordAsCancelled) {
+                        return (
+                          Number(value) >= 0 || "Amount cannot be negative"
+                        );
+                      }
+                      return (
+                        Number(value) > 0 || "Amount must be greater than 0"
+                      );
+                    },
+                    deps: ["recordAsCancelled"],
+                  }}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Amount (KES) *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          step="0.01"
+                          min="0"
+                          placeholder="0.00"
+                          disabled={isLoading}
+                          className="h-11"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="description"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Description</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          placeholder="What the payment is for"
+                          disabled={isLoading}
+                          rows={3}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                {!isEdit && (
+                  <FormField
+                    control={form.control}
+                    name="recordAsCancelled"
+                    render={({ field }) => (
+                      <FormItem className="flex flex-row items-start gap-3 space-y-0 rounded-md border p-3">
+                        <FormControl>
+                          <Checkbox
+                            checked={field.value}
+                            onCheckedChange={(checked) =>
+                              field.onChange(checked === true)
+                            }
+                            disabled={isLoading}
+                          />
+                        </FormControl>
+                        <div className="space-y-1 leading-none">
+                          <FormLabel>Record as cancelled</FormLabel>
+                          <p className="text-sm text-muted-foreground">
+                            For a spoiled or voided leaf. The amount can be 0.
+                          </p>
+                        </div>
+                      </FormItem>
+                    )}
+                  />
                 )}
-              />
+
+                {!isEdit && recordAsCancelled && (
+                  <FormField
+                    control={form.control}
+                    name="cancelledReason"
+                    rules={{
+                      validate: (value) =>
+                        value.trim() !== "" ||
+                        "Enter a reason, e.g. spoiled, voided or stopped",
+                    }}
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Cancellation Reason *</FormLabel>
+                        <FormControl>
+                          <Textarea
+                            placeholder="e.g. spoiled, voided or stopped"
+                            disabled={isLoading}
+                            rows={2}
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+              </>
             )}
 
             <DialogFooter className="flex-col sm:flex-row gap-2">
@@ -359,8 +413,12 @@ export function ChequeLeafDialog({
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Saving...
                   </>
+                ) : isFillingIn ? (
+                  "Save as Issued"
                 ) : isEdit ? (
                   "Save Changes"
+                ) : recordAsUnused ? (
+                  "Record Unused Leaf"
                 ) : recordAsCancelled ? (
                   "Record Cancelled Leaf"
                 ) : (

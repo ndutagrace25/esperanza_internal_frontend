@@ -273,7 +273,7 @@ function buildTabs(
     cheques: {
       label: "Cheque Leaves",
       description:
-        "Cheques written, by cheque date. Cancelled leaves are counted but their amounts are not included.",
+        "Cheques written, by cheque date. Cancelled leaves are counted but their amounts are not included. Unused leaves are left out.",
       metrics: [
         { key: "issuedAmount", label: "Amount issued", kind: "money" },
         { key: "issuedCount", label: "Cheques issued", kind: "count" },

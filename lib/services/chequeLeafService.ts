@@ -13,15 +13,24 @@ export type ChequeLeafData = {
   chequeDate: string;
 };
 
-/** A new leaf can be recorded as already cancelled (spoiled/voided); its amount may be 0. */
-export type CreateChequeLeafData = ChequeLeafData & {
-  status?: ChequeLeafStatus;
-  cancelledReason?: string | null;
-};
+/**
+ * A new leaf can be recorded as already cancelled (spoiled/voided); its amount may be 0.
+ * An unused leaf needs no details.
+ */
+export type CreateChequeLeafData =
+  | (ChequeLeafData & {
+      status?: "ISSUED" | "CANCELLED";
+      cancelledReason?: string | null;
+    })
+  | { status: "UNUSED" };
 
 export type ChequeLeafListOptions = PaginationOptions & {
   search?: string;
   status?: ChequeLeafStatus;
+  /** Inclusive */
+  minAmount?: number;
+  /** Not included, so adjoining ranges do not overlap */
+  maxAmount?: number;
 };
 
 export type ChequeLeafListResponse = PaginatedResponse<ChequeLeaf> & {
@@ -32,6 +41,7 @@ export type ChequeLeafListResponse = PaginatedResponse<ChequeLeaf> & {
     issuedCount: number;
     issuedAmount: string;
     cancelledCount: number;
+    unusedCount: number;
   };
 };
 
@@ -49,6 +59,12 @@ export async function getAllChequeLeaves(
   if (options?.limit) params.append("limit", options.limit.toString());
   if (options?.search) params.append("search", options.search);
   if (options?.status) params.append("status", options.status);
+  if (options?.minAmount !== undefined) {
+    params.append("minAmount", options.minAmount.toString());
+  }
+  if (options?.maxAmount !== undefined) {
+    params.append("maxAmount", options.maxAmount.toString());
+  }
 
   const queryString = params.toString();
   const url = `/cheque-leaves${queryString ? `?${queryString}` : ""}`;
@@ -73,7 +89,8 @@ export async function createChequeLeaf(
   return response.data;
 }
 
-// Update payee, amount, description or date of an issued cheque leaf
+// Update payee, amount, description or date of an issued cheque leaf.
+// Saving an unused leaf issues it.
 export async function updateChequeLeaf(
   id: string,
   data: Partial<ChequeLeafData>
@@ -96,10 +113,19 @@ export async function cancelChequeLeaf(
   return response.data;
 }
 
+// Clear a leaf that was never written, so it leaves all totals and reports
+export async function markChequeLeafUnused(id: string): Promise<ChequeLeaf> {
+  const response = await api.post<ChequeLeaf>(
+    `/cheque-leaves/${id}/mark-unused`
+  );
+  return response.data;
+}
+
 export const chequeLeafService = {
   getAll: getAllChequeLeaves,
   getNextNumber: getNextChequeNumber,
   create: createChequeLeaf,
   update: updateChequeLeaf,
   cancel: cancelChequeLeaf,
+  markUnused: markChequeLeafUnused,
 };

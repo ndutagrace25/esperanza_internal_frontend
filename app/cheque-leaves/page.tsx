@@ -9,6 +9,13 @@ import {
 import { ChequeLeafDialog } from "@/components/cheque-leaves/ChequeLeafDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useAppSelector } from "@/lib/hooks";
@@ -26,8 +33,24 @@ const PAGE_SIZE = 20;
 const STATUS_FILTERS: { label: string; value: ChequeLeafStatus | "" }[] = [
   { label: "All", value: "" },
   { label: "Issued", value: "ISSUED" },
+  { label: "Unused", value: "UNUSED" },
   { label: "Cancelled", value: "CANCELLED" },
 ];
+
+/** Each range includes its start but not its end; the last one has no end */
+const AMOUNT_STEPS = [0, 10, 1000, 10000, 100000, 1000000, 10000000];
+const AMOUNT_RANGES = AMOUNT_STEPS.map((minAmount, i) => {
+  const maxAmount: number | undefined = AMOUNT_STEPS[i + 1];
+  const from = minAmount.toLocaleString("en-KE");
+  return {
+    label:
+      maxAmount === undefined
+        ? `KES ${from} and above`
+        : `KES ${from} – ${maxAmount.toLocaleString("en-KE")}`,
+    filter: { minAmount, ...(maxAmount !== undefined && { maxAmount }) },
+  };
+});
+const ANY_AMOUNT = "any";
 
 export default function ChequeLeavesPage() {
   const { employee } = useAppSelector((state) => state.auth);
@@ -39,6 +62,8 @@ export default function ChequeLeavesPage() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<ChequeLeafStatus | "">("");
+  /** Index in AMOUNT_RANGES, or ANY_AMOUNT */
+  const [amountRange, setAmountRange] = useState(ANY_AMOUNT);
   const [page, setPage] = useState(1);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
 
@@ -61,14 +86,15 @@ export default function ChequeLeavesPage() {
           limit: PAGE_SIZE,
           ...(search && { search }),
           ...(status && { status }),
-        })
+          ...AMOUNT_RANGES[Number(amountRange)]?.filter,
+        }),
       );
     } catch {
       setError("Failed to load cheque leaves");
     } finally {
       setIsLoading(false);
     }
-  }, [page, search, status]);
+  }, [page, search, status, amountRange]);
 
   useEffect(() => {
     if (isDirector) {
@@ -118,7 +144,7 @@ export default function ChequeLeavesPage() {
         )}
 
         {result && (
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -130,7 +156,7 @@ export default function ChequeLeavesPage() {
                   {formatCurrency(result.summary.issuedAmount)}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Excludes cancelled leaves
+                  Excludes unused and cancelled leaves
                 </p>
               </CardContent>
             </Card>
@@ -149,6 +175,19 @@ export default function ChequeLeavesPage() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-medium text-muted-foreground">
+                  Unused Leaves
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-2xl font-bold">
+                  {/* Missing while the backend is still on the older version */}
+                  {(result.summary.unusedCount ?? 0).toLocaleString("en-KE")}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">
                   Cancelled Leaves
                 </CardTitle>
               </CardHeader>
@@ -161,7 +200,7 @@ export default function ChequeLeavesPage() {
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex flex-col lg:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -172,13 +211,38 @@ export default function ChequeLeavesPage() {
               className="pl-10"
             />
           </div>
-          <div className="flex gap-2">
+          <Select
+            value={amountRange}
+            onValueChange={(value) => {
+              setAmountRange(value);
+              setPage(1);
+            }}
+            disabled={status === "UNUSED"}
+          >
+            <SelectTrigger
+              className="w-full sm:w-56"
+              aria-label="Filter by amount"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="bg-white">
+              <SelectItem value={ANY_AMOUNT}>Any amount</SelectItem>
+              {AMOUNT_RANGES.map((range, i) => (
+                <SelectItem key={range.label} value={String(i)}>
+                  {range.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="flex flex-wrap gap-2">
             {STATUS_FILTERS.map((f) => (
               <Button
                 key={f.label}
                 variant={status === f.value ? "default" : "outline"}
                 onClick={() => {
                   setStatus(f.value);
+                  // Unused leaves have no amount to filter by
+                  if (f.value === "UNUSED") setAmountRange(ANY_AMOUNT);
                   setPage(1);
                 }}
               >
@@ -188,7 +252,7 @@ export default function ChequeLeavesPage() {
           </div>
         </div>
 
-        {result && (search || status) && (
+        {result && (search || status || amountRange !== ANY_AMOUNT) && (
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
             <span>
               <span className="font-medium text-foreground">
@@ -251,7 +315,7 @@ export default function ChequeLeavesPage() {
             setIsCreateDialogOpen(false);
             void load();
             void showSuccessAlert({
-              title: `Cheque ${formatChequeNumber(leaf.chequeNumber)} recorded`,
+              title: `Cheque ${formatChequeNumber(leaf.chequeNumber)} recorded${leaf.status === "UNUSED" ? " as unused" : ""}`,
             });
           }}
         />

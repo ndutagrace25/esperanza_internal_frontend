@@ -30,8 +30,9 @@ import {
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ChequeLeafDialog } from "./ChequeLeafDialog";
-import { MoreVertical, Edit, Ban } from "lucide-react";
-import type { ChequeLeaf } from "@/lib/types";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { MoreVertical, Edit, Ban, FileX, PenLine } from "lucide-react";
+import type { ChequeLeaf, ChequeLeafStatus } from "@/lib/types";
 import {
   chequeLeafService,
   formatChequeNumber,
@@ -54,6 +55,13 @@ function formatChequeDate(iso: string) {
   });
 }
 
+const STATUS_BADGES: Record<ChequeLeafStatus, [label: string, style: string]> =
+  {
+    ISSUED: ["Issued", "text-emerald-600 border-emerald-300"],
+    CANCELLED: ["Cancelled", "text-red-600 border-red-300"],
+    UNUSED: ["Unused", "text-amber-700 border-amber-400"],
+  };
+
 interface ChequeLeavesTableProps {
   chequeLeaves: ChequeLeaf[];
   onChanged: () => void;
@@ -65,6 +73,7 @@ export function ChequeLeavesTable({
 }: ChequeLeavesTableProps) {
   const [toEdit, setToEdit] = useState<ChequeLeaf | null>(null);
   const [toCancel, setToCancel] = useState<ChequeLeaf | null>(null);
+  const [toMarkUnused, setToMarkUnused] = useState<ChequeLeaf | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelAmount, setCancelAmount] = useState("");
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -94,7 +103,7 @@ export function ChequeLeavesTable({
       await chequeLeafService.cancel(
         toCancel.id,
         cancelReason.trim(),
-        amount === Number(toCancel.amount) ? undefined : amount
+        amount === Number(toCancel.amount) ? undefined : amount,
       );
       setToCancel(null);
       onChanged();
@@ -137,19 +146,22 @@ export function ChequeLeavesTable({
             <TableBody>
               {chequeLeaves.map((leaf) => {
                 const isCancelled = leaf.status === "CANCELLED";
+                const isUnused = leaf.status === "UNUSED";
+                const date = isUnused ? "—" : formatChequeDate(leaf.chequeDate);
+                const [label, style] = STATUS_BADGES[leaf.status];
                 return (
                   <TableRow key={leaf.id}>
                     <TableCell className="font-mono font-medium">
                       {formatChequeNumber(leaf.chequeNumber)}
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-sm whitespace-nowrap">
-                      {formatChequeDate(leaf.chequeDate)}
+                      {date}
                     </TableCell>
                     <TableCell className="font-medium">
                       <div className="flex flex-col">
-                        <span>{leaf.payee}</span>
+                        <span>{leaf.payee ?? "—"}</span>
                         <span className="text-xs text-muted-foreground sm:hidden">
-                          {formatChequeDate(leaf.chequeDate)}
+                          {date}
                         </span>
                       </div>
                     </TableCell>
@@ -160,7 +172,7 @@ export function ChequeLeavesTable({
                           : "text-right whitespace-nowrap"
                       }
                     >
-                      {formatCurrency(leaf.amount)}
+                      {isUnused ? "—" : formatCurrency(leaf.amount)}
                     </TableCell>
                     <TableCell className="hidden md:table-cell text-sm max-w-xs">
                       <div className="flex flex-col">
@@ -180,34 +192,42 @@ export function ChequeLeavesTable({
                         : "—"}
                     </TableCell>
                     <TableCell>
-                      <Badge
-                        variant="outline"
-                        className={
-                          isCancelled
-                            ? "text-red-600 border-red-300"
-                            : "text-emerald-600 border-emerald-300"
-                        }
-                      >
-                        {isCancelled ? "Cancelled" : "Issued"}
+                      <Badge variant="outline" className={style}>
+                        {label}
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      {!isCancelled && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-8 w-8 p-0"
-                            >
-                              <MoreVertical className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="bg-white">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0"
+                            aria-label={`Actions for ${formatChequeNumber(leaf.chequeNumber)}`}
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="bg-white">
+                          {!isCancelled && (
                             <DropdownMenuItem onClick={() => setToEdit(leaf)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Edit
+                              {isUnused ? (
+                                <PenLine className="mr-2 h-4 w-4" />
+                              ) : (
+                                <Edit className="mr-2 h-4 w-4" />
+                              )}
+                              {isUnused ? "Use This Leaf" : "Edit"}
                             </DropdownMenuItem>
+                          )}
+                          {!isUnused && (
+                            <DropdownMenuItem
+                              onClick={() => setToMarkUnused(leaf)}
+                            >
+                              <FileX className="mr-2 h-4 w-4" />
+                              Mark as Unused
+                            </DropdownMenuItem>
+                          )}
+                          {!isCancelled && (
                             <DropdownMenuItem
                               onClick={() => openCancel(leaf)}
                               className="text-destructive"
@@ -215,9 +235,9 @@ export function ChequeLeavesTable({
                               <Ban className="mr-2 h-4 w-4" />
                               Cancel Leaf
                             </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </TableCell>
                   </TableRow>
                 );
@@ -237,6 +257,24 @@ export function ChequeLeavesTable({
         }}
       />
 
+      {toMarkUnused && (
+        <ConfirmDialog
+          title={`Mark cheque ${formatChequeNumber(toMarkUnused.chequeNumber)} as unused?`}
+          description={`Only do this if the leaf is still blank. ${
+            Number(toMarkUnused.amount) > 0
+              ? `Its amount of ${formatCurrency(toMarkUnused.amount)} comes out of all totals and reports, and its`
+              : "Its"
+          } payee, date and description are cleared. You can fill it in again when the leaf is used.`}
+          confirmLabel="Mark as Unused"
+          onClose={() => setToMarkUnused(null)}
+          onConfirm={async () => {
+            await chequeLeafService.markUnused(toMarkUnused.id);
+            setToMarkUnused(null);
+            onChanged();
+          }}
+        />
+      )}
+
       <Dialog
         open={!!toCancel}
         onOpenChange={(open) => !open && !submitting && setToCancel(null)}
@@ -249,8 +287,8 @@ export function ChequeLeavesTable({
             </DialogTitle>
             <DialogDescription>
               Use this for a spoiled, voided or stopped cheque. The leaf stays
-              in the register with its number so the sequence has no gaps.
-              This cannot be undone.
+              in the register with its number so the sequence has no gaps. This
+              cannot be undone.
             </DialogDescription>
           </DialogHeader>
           {cancelError && (

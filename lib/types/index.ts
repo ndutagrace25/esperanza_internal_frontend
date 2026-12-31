@@ -573,12 +573,14 @@ export type MyUnpaidExpenseSummary = {
 
 // API Error types
 // Cheque leaf types
-export type ChequeLeafStatus = "ISSUED" | "CANCELLED";
+/** UNUSED = skipped in the cheque book and still blank */
+export type ChequeLeafStatus = "ISSUED" | "CANCELLED" | "UNUSED";
 
 export type ChequeLeaf = {
   id: string;
   chequeNumber: number;
-  payee: string;
+  /** null while the leaf is unused */
+  payee: string | null;
   amount: string;
   description: string | null;
   chequeDate: string;
